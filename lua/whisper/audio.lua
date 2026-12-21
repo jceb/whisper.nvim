@@ -102,6 +102,7 @@ local function clear_debug_file(config)
         string.format('=== whisper.nvim debug session started at %s ===\n', os.date('%Y-%m-%d %H:%M:%S')),
         -1
       )
+      notify(config, 'Debug log: ' .. config.debug_file, vim.log.levels.INFO)
     end
   end
 end
