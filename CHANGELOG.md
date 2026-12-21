@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Security review and additional reliability/performance improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 
 ### Changed
+- `AGENTS.md`: Expand repository instructions with project overview, module map, Neovim/security/safety conventions, code style rules, and testing commands; clarify using `jj` and creating a new Conventional Commits change for every significant change.
 - `lua/whisper/config.lua`:
   - Compute default `threads` dynamically from available CPU cores (`uv.available_parallelism()` / `uv.cpu_info()`, falling back to `4`).
   - Default `debug_file` to `vim.fn.stdpath('cache') .. '/whisper-debug.log'` instead of `/tmp/whisper-debug.log`.
