@@ -67,16 +67,16 @@ Default configuration:
 ```lua
 require('whisper').setup({
   -- Binary detection
-  binary_path = nil,  -- Auto-detect if nil
+  binary_path = nil,  -- Path to the `whisper-stream` binary (auto-detected if nil)
 
   -- Model settings
   model = 'base.en',  -- Options: 'tiny.en', 'base.en', 'small.en', 'medium.en', etc.
   auto_download_model = true,
 
   -- Keybindings
-  keybind = '<C-g>',
-  manual_trigger_key = '<Space>',
-  modes = {'n', 'i', 'v'},
+  keybind = '<C-g>',              -- Mapping that toggles recording (same as :WhisperToggle)
+  manual_trigger_key = '<Space>', -- Buffer-local trigger while streaming to flush text now
+  modes = {'n', 'i', 'v'},        -- Modes where `keybind` is mapped
 
   -- Whisper parameters
   threads = 4,         -- Auto-detected from available CPU cores (falls back to 4)
@@ -99,6 +99,15 @@ require('whisper').setup({
   debug_log_transcript = false, -- Transcribed text is redacted unless true
 })
 ```
+
+### Key Options Explained
+
+- **`binary_path`**: Path to the `whisper-stream` executable from `whisper.cpp` (for example, `'/opt/homebrew/bin/whisper-stream'` or `'/path/to/whisper.cpp/build/bin/whisper-stream'`). When `nil`, the plugin searches `/opt/homebrew/bin/whisper-stream`, `/usr/local/bin/whisper-stream`, `/usr/bin/whisper-stream`, and then `$PATH`.
+- **`keybind`**: The mapping that starts and stops recording (equivalent to `:WhisperToggle`). It is registered globally for every mode listed in `modes`.
+- **`modes`**: The Vim modes where `keybind` is registered (default `{ 'n', 'i', 'v' }`).
+  - In **normal (`n`)** and **insert (`i`)** modes, pressing `keybind` toggles recording.
+  - In **visual (`v`)** mode, pressing `keybind` also toggles recording. With **non-streaming mode** (`enable_streaming = false`), if you are still in visual mode (`v`, `V`, or `<C-v>`) when recording finishes, the plugin replaces the visual selection with the transcribed text without clobbering the unnamed register. With **streaming mode** (`enable_streaming = true`, the default), text is inserted at an extmark placed at the cursor when recording started, so `v` mode simply lets you toggle recording without leaving visual mode.
+- **`manual_trigger_key`**: Only active while recording with `enable_streaming = true`. Temporarily sets a buffer-local mapping in normal (`n`) and insert (`i`) modes (saving and restoring any prior buffer-local mapping when recording stops). Pressing it immediately polls the transcription file — retrying every 500 ms for up to 15 seconds until new text arrives — and inserts the text without waiting for `poll_interval_ms`. In insert mode it uses an `expr` mapping so the key itself (default `<Space>`) is still inserted normally.
 
 ### Performance Tuning
 
