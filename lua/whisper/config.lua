@@ -1,5 +1,23 @@
 local M = {}
 
+local uv = vim.uv or vim.loop
+
+local function get_default_threads()
+  if uv.available_parallelism then
+    local ok, n = pcall(uv.available_parallelism)
+    if ok and type(n) == 'number' and n > 0 then
+      return n
+    end
+  end
+  if uv.cpu_info then
+    local ok, cpus = pcall(uv.cpu_info)
+    if ok and type(cpus) == 'table' and #cpus > 0 then
+      return #cpus
+    end
+  end
+  return 4
+end
+
 M.defaults = {
   -- Binary detection
   binary_path = nil, -- Auto-detect if nil
@@ -9,7 +27,7 @@ M.defaults = {
   auto_download_model = true,
 
   -- Whisper parameters
-  threads = 8, -- Increased from 4 to use more CPU cores (system has 16)
+  threads = get_default_threads(), -- Auto-detected from available CPU cores
   step_ms = 20000, -- Process audio every 20 seconds (battery friendly, use smaller value for faster Space bar)
   length_ms = 25000, -- 25 second audio buffer (longer context than step for overlap)
   vad_thold = 0.60, -- Voice activity detection threshold (0.0-1.0)
@@ -22,10 +40,9 @@ M.defaults = {
   manual_trigger_key = '<Space>', -- Key to manually trigger inference during recording
 
   -- UI settings
-  show_whisper_output = false,
   notifications = true,
   debug = false, -- Enable debug messages
-  debug_file = '/tmp/whisper-debug.log', -- Debug log file path
+  debug_file = vim.fn.stdpath('cache') .. '/whisper-debug.log', -- Debug log file path
 
   -- Keybindings
   keybind = '<C-g>',

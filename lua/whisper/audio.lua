@@ -9,6 +9,13 @@ local uv = vim.uv or vim.loop
 local insert_pos_ns = vim.api.nvim_create_namespace('whisper_insert_pos')
 local DEBUG_FILE_MODE = tonumber('600', 8)
 
+-- Notification helper that respects config.notifications
+local function notify(config, message, level)
+  if config and config.notifications then
+    vim.notify(message, level)
+  end
+end
+
 -- Safely write to debug_file, refusing symlinks and enforcing 0600 permissions
 local function write_debug_file(path, content, truncate)
   if not path or path == '' then
@@ -154,9 +161,7 @@ M.insert_streaming_text = function(text)
   local mod_ok, modifiable = pcall(vim.api.nvim_get_option_value, 'modifiable', { buf = buf })
   if not mod_ok or not modifiable then
     debug_log(config, 'Buffer is not modifiable, skipping streaming insertion')
-    if config.notifications then
-      vim.notify('Buffer is read-only; cannot insert transcription', vim.log.levels.WARN)
-    end
+    notify(config, 'Buffer is read-only; cannot insert transcription', vim.log.levels.WARN)
     return
   end
 
@@ -435,7 +440,7 @@ end
 -- Timer management (v0.1.1)
 M.start_polling = function(config)
   debug_log(config, '*** Starting polling timer ***')
-  local timer = vim.loop.new_timer()
+  local timer = uv.new_timer()
   local poll_interval = config.poll_interval_ms or 30000
   debug_log(config, 'Poll interval: ' .. poll_interval .. 'ms')
 
@@ -478,14 +483,14 @@ M.start_recording = function(config)
   -- Check prerequisites
   local binary_path, err = binary.find_binary(config)
   if not binary_path then
-    vim.notify('whisper-stream not found. Install via: brew install whisper-cpp', vim.log.levels.ERROR)
+    notify(config, 'whisper-stream not found. Install via: brew install whisper-cpp', vim.log.levels.ERROR)
     return
   end
   debug_log(config, 'Binary path: ' .. binary_path)
 
   local model_path, model_err = model.get_model_path(config.model)
   if not model_path then
-    vim.notify(model_err or ('Unknown model: ' .. tostring(config.model)), vim.log.levels.ERROR)
+    notify(config, model_err or ('Unknown model: ' .. tostring(config.model)), vim.log.levels.ERROR)
     return
   end
 
@@ -493,26 +498,27 @@ M.start_recording = function(config)
     if config.auto_download_model then
       local model_info = model.get_model_info(config.model)
       if not model_info then
-        vim.notify('Unknown model: ' .. tostring(config.model), vim.log.levels.ERROR)
+        notify(config, 'Unknown model: ' .. tostring(config.model), vim.log.levels.ERROR)
         return
       end
       local size_mb = math.floor(model_info.size / 1024 / 1024)
-      vim.notify(
+      notify(
+        config,
         string.format('Downloading %s model (%d MB)...', config.model, size_mb),
         vim.log.levels.INFO
       )
 
       model.download_model(config.model, nil, function(success, msg)
         if success then
-          vim.notify('Model downloaded successfully!', vim.log.levels.INFO)
+          notify(config, 'Model downloaded successfully!', vim.log.levels.INFO)
           M.start_recording(config) -- Retry after download
         else
-          vim.notify('Model download failed: ' .. msg, vim.log.levels.ERROR)
+          notify(config, 'Model download failed: ' .. msg, vim.log.levels.ERROR)
         end
       end)
       return
     else
-      vim.notify('Model not found. Run :WhisperDownloadModel to download.', vim.log.levels.ERROR)
+      notify(config, 'Model not found. Run :WhisperDownloadModel to download.', vim.log.levels.ERROR)
       return
     end
   end
@@ -595,7 +601,8 @@ M.start_recording = function(config)
   -- Add language if specified (validated to prevent CLI flag injection)
   if config.language and config.language ~= '' then
     if not M.is_valid_language(config.language) then
-      vim.notify(
+      notify(
+        config,
         'Invalid language value: ' .. tostring(config.language) .. ' (expected letters/hyphens only)',
         vim.log.levels.ERROR
       )
@@ -609,8 +616,8 @@ M.start_recording = function(config)
   end
 
   -- Show loading message if model not loaded yet
-  if not state.is_model_loaded() and config.notifications then
-    vim.notify('Loading model...', vim.log.levels.INFO)
+  if not state.is_model_loaded() then
+    notify(config, 'Loading model...', vim.log.levels.INFO)
   end
 
   -- Start process using jobstart (non-blocking)
@@ -629,9 +636,7 @@ M.start_recording = function(config)
               -- Detect when model is ready (look for "main: processing" message)
               if not state.is_model_loaded() and line:match('main: processing') then
                 state.set_model_loaded(true)
-                if config.notifications then
-                  vim.notify('Ready to record', vim.log.levels.INFO)
-                end
+                notify(config, 'Ready to record', vim.log.levels.INFO)
                 debug_log(config, 'Model loaded and ready')
               end
             end
@@ -645,7 +650,7 @@ M.start_recording = function(config)
         if exit_code == 0 or exit_code == 143 then -- 143 is SIGTERM
           M.on_recording_complete(temp_file, config)
         else
-          vim.notify('Recording failed with exit code: ' .. exit_code, vim.log.levels.ERROR)
+          notify(config, 'Recording failed with exit code: ' .. exit_code, vim.log.levels.ERROR)
           vim.fn.delete(temp_file)
         end
         state.clear()
@@ -654,7 +659,7 @@ M.start_recording = function(config)
   })
 
   if job_id <= 0 then
-    vim.notify('Failed to start recording', vim.log.levels.ERROR)
+    notify(config, 'Failed to start recording', vim.log.levels.ERROR)
     debug_log(config, 'Failed to start job, job_id=' .. job_id)
     vim.fn.delete(temp_file)
     state.clear()
@@ -670,15 +675,14 @@ M.start_recording = function(config)
     M.start_polling(config)
   end
 
-  if config.notifications then
-    local trigger_key = config.manual_trigger_key or '<Space>'
-    -- Format the key nicely for display (remove < and >)
-    local display_key = trigger_key:gsub('[<>]', '')
-    vim.notify(
-      'Recording... (' .. display_key .. '=insert, ' .. config.keybind .. '=stop)',
-      vim.log.levels.INFO
-    )
-  end
+  local trigger_key = config.manual_trigger_key or '<Space>'
+  -- Format the key nicely for display (remove < and >)
+  local display_key = trigger_key:gsub('[<>]', '')
+  notify(
+    config,
+    'Recording... (' .. display_key .. '=insert, ' .. config.keybind .. '=stop)',
+    vim.log.levels.INFO
+  )
 end
 
 M.stop_recording = function()
@@ -705,9 +709,7 @@ M.on_recording_complete = function(temp_file, config)
   -- For non-streaming mode, use old behavior (v0.1.1)
   if not config.enable_streaming then
     if not temp_file or vim.fn.filereadable(temp_file) ~= 1 then
-      if config.notifications then
-        vim.notify('No transcription result', vim.log.levels.WARN)
-      end
+      notify(config, 'No transcription result', vim.log.levels.WARN)
       if temp_file then
         vim.fn.delete(temp_file)
       end
@@ -716,9 +718,7 @@ M.on_recording_complete = function(temp_file, config)
 
     local ok, lines = pcall(vim.fn.readfile, temp_file)
     if not ok or not lines or #lines == 0 then
-      if config.notifications then
-        vim.notify('No transcription result', vim.log.levels.WARN)
-      end
+      notify(config, 'No transcription result', vim.log.levels.WARN)
       vim.fn.delete(temp_file)
       return
     end
@@ -733,23 +733,21 @@ M.on_recording_complete = function(temp_file, config)
     end
 
     if text == '' then
-      if config.notifications then
-        vim.notify('Transcription was empty', vim.log.levels.WARN)
-      end
+      notify(config, 'Transcription was empty', vim.log.levels.WARN)
       vim.fn.delete(temp_file)
       return
     end
 
     insert.insert_text(text)
 
-    if config.notifications then
-      vim.notify('Transcribed: ' .. text:sub(1, 50) .. (text:len() > 50 and '...' or ''), vim.log.levels.INFO)
-    end
+    notify(
+      config,
+      'Transcribed: ' .. text:sub(1, 50) .. (text:len() > 50 and '...' or ''),
+      vim.log.levels.INFO
+    )
   else
     -- Streaming mode: just notify completion
-    if config.notifications then
-      vim.notify('Transcription complete', vim.log.levels.INFO)
-    end
+    notify(config, 'Transcription complete', vim.log.levels.INFO)
   end
 
   -- Cleanup temp file

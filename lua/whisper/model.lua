@@ -1,11 +1,14 @@
 local M = {}
 
+local uv = vim.uv or vim.loop
 local active_downloads = {}
 
 -- Model repository revision. Pin this to an immutable commit SHA and populate
 -- `sha256` digests on each model entry when updating models.
 local MODEL_REVISION = 'main'
 local MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/' .. MODEL_REVISION .. '/'
+
+local MODEL_ORDER = { 'tiny.en', 'base.en', 'small.en', 'medium.en', 'large-v1', 'large-v2', 'large-v3' }
 
 local MODELS = {
   ['tiny.en'] = {
@@ -87,6 +90,14 @@ M.model_exists = function(model_name)
   end
   -- Allow a small tolerance since listed sizes are approximate MiB values
   return size >= math.floor(model_info.size * 0.9)
+end
+
+M.get_available_models = function()
+  local list = {}
+  for _, name in ipairs(MODEL_ORDER) do
+    table.insert(list, name)
+  end
+  return list
 end
 
 M.get_model_info = function(model_name)
@@ -172,7 +183,6 @@ M.download_model = function(model_name, on_progress, on_complete)
     on_progress(0)
   end
 
-  local uv = vim.uv or vim.loop
   local stdout = uv.new_pipe(false)
   local stderr = uv.new_pipe(false)
 

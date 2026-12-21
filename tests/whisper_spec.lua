@@ -1,0 +1,261 @@
+-- Unit tests for whisper.nvim
+-- Run with: nvim --headless -u NONE -c "luafile tests/whisper_spec.lua" -c "qa!"
+
+vim.opt.rtp:prepend('.')
+
+local passed = 0
+local failed = 0
+
+local function test(name, fn)
+  local ok, err = pcall(fn)
+  if ok then
+    passed = passed + 1
+    print('PASS: ' .. name)
+  else
+    failed = failed + 1
+    print('FAIL: ' .. name .. ' -> ' .. tostring(err))
+  end
+end
+
+local function eq(actual, expected, msg)
+  if not vim.deep_equal(actual, expected) then
+    error(
+      string.format(
+        '%s (expected %s, got %s)',
+        msg or 'assertion failed',
+        vim.inspect(expected),
+        vim.inspect(actual)
+      ),
+      2
+    )
+  end
+end
+
+local audio = require('whisper.audio')
+local config = require('whisper.config')
+local model = require('whisper.model')
+local state = require('whisper.state')
+local whisper = require('whisper')
+
+-- audio.filter_text
+test('audio.filter_text strips bracket and paren markers and trims', function()
+  eq(audio.filter_text('  [BLANK_AUDIO] hello (beeping) world [MUSIC]  '), 'hello  world')
+  eq(audio.filter_text('[BLANK_AUDIO]'), '')
+  eq(audio.filter_text('(silence)'), '')
+  eq(audio.filter_text(nil), '')
+end)
+
+-- audio.should_insert_line
+test('audio.should_insert_line rejects empty/filtered lines', function()
+  local ok, text = audio.should_insert_line('[BLANK_AUDIO]  ')
+  eq(ok, false)
+  eq(text, nil)
+
+  ok, text = audio.should_insert_line('  Hello world  ')
+  eq(ok, true)
+  eq(text, 'Hello world')
+end)
+
+-- audio.is_valid_language
+test('audio.is_valid_language validates language codes safely', function()
+  eq(audio.is_valid_language('en'), true)
+  eq(audio.is_valid_language('en-US'), true)
+  eq(audio.is_valid_language(''), true)
+  eq(audio.is_valid_language(nil), true)
+  eq(audio.is_valid_language('--model=/evil'), false)
+  eq(audio.is_valid_language('-l'), false)
+  eq(audio.is_valid_language('en;rm -rf /'), false)
+  eq(audio.is_valid_language(123), false)
+end)
+
+-- config.setup / config.defaults
+test('config.defaults uses dynamic threads, cache debug_file, and drops show_whisper_output', function()
+  assert(type(config.defaults.threads) == 'number' and config.defaults.threads >= 1, 'threads must be >= 1')
+  eq(config.defaults.show_whisper_output, nil, 'show_whisper_output should be removed')
+  local cache_prefix = vim.fn.stdpath('cache')
+  assert(
+    config.defaults.debug_file:sub(1, #cache_prefix) == cache_prefix,
+    'debug_file should default under stdpath("cache")'
+  )
+end)
+
+test('config.setup merges user options without mutating defaults', function()
+  local orig_model = config.defaults.model
+  local cfg = config.setup({ model = 'tiny.en', notifications = false })
+  eq(cfg.model, 'tiny.en')
+  eq(cfg.notifications, false)
+  eq(config.defaults.model, orig_model)
+  eq(config.get().model, 'tiny.en')
+end)
+
+-- model helpers
+test('model.get_available_models returns ordered copy of known models', function()
+  local list = model.get_available_models()
+  assert(#list >= 7, 'expected at least 7 models')
+  eq(list[1], 'tiny.en')
+  eq(list[2], 'base.en')
+  for _, name in ipairs(list) do
+    assert(model.get_model_info(name) ~= nil, 'missing info for ' .. name)
+  end
+  list[1] = 'mutated'
+  eq(model.get_available_models()[1], 'tiny.en', 'get_available_models should return a copy')
+end)
+
+test('model.get_model_path rejects unknown models', function()
+  local path, err = model.get_model_path('does-not-exist')
+  eq(path, nil)
+  assert(type(err) == 'string' and err:match('Unknown model'), 'expected unknown model error')
+end)
+
+test('model.model_exists returns false for unknown models and is_downloading defaults false', function()
+  eq(model.model_exists('does-not-exist'), false)
+  eq(model.is_downloading(), false)
+  eq(model.is_downloading('base.en'), false)
+end)
+
+test('model.verify_sha256 accepts empty expected hash and validates actual hash when tool exists', function()
+  local tmp = vim.fn.tempname()
+  local f = io.open(tmp, 'wb')
+  f:write('whisper-test')
+  f:close()
+
+  local ok, err = model.verify_sha256(tmp, nil)
+  eq(ok, true)
+  eq(err, nil)
+
+  local actual = model.compute_sha256(tmp)
+  if actual then
+    eq(model.verify_sha256(tmp, actual), true)
+    local bad_ok, bad_err = model.verify_sha256(tmp, string.rep('0', 64))
+    eq(bad_ok, false)
+    assert(bad_err:match('mismatch'), 'expected checksum mismatch error')
+  end
+
+  vim.fn.delete(tmp)
+end)
+
+-- init notifications guard
+test('whisper.download_model respects config.notifications = false', function()
+  local notified = 0
+  local orig_notify = vim.notify
+  vim.notify = function()
+    notified = notified + 1
+  end
+
+  config.setup({ notifications = false })
+  whisper.download_model('not-a-real-model')
+  vim.notify = orig_notify
+
+  eq(notified, 0, 'expected no notifications when disabled')
+end)
+
+-- Incremental polling & streaming insertion
+test('audio.poll_transcription_file reads incrementally, handles CRLF/no-newline/truncation', function()
+  local cfg = { filter_markers = true, notifications = false, debug = false, enable_streaming = true }
+  local tmp = vim.fn.tempname()
+  local ns = vim.api.nvim_create_namespace('test_whisper_spec')
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'start ' })
+  local mark = vim.api.nvim_buf_set_extmark(buf, ns, 0, 6, { right_gravity = true })
+
+  state.clear()
+  state.set_temp_file(tmp)
+  state.set_insert_position({ buf = buf, ns_id = ns, extmark_id = mark })
+  state.set_recording_buffer(buf)
+
+  local f = io.open(tmp, 'wb')
+  f:write('[BLANK_AUDIO]\nhello world\n')
+  f:close()
+  audio.poll_transcription_file(cfg)
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'start hello world')
+  local off1 = state.get_last_read_offset()
+  eq(off1, #('[BLANK_AUDIO]\nhello world\n'))
+
+  -- Repeat poll with no changes
+  audio.poll_transcription_file(cfg)
+  eq(state.get_last_read_offset(), off1)
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'start hello world')
+
+  -- Append CRLF and trailing line without newline
+  f = io.open(tmp, 'ab')
+  f:write('second line\r\nthird')
+  f:close()
+  audio.poll_transcription_file(cfg)
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'start hello world second line third')
+
+  -- Truncate and rewrite
+  f = io.open(tmp, 'wb')
+  f:write('reset\n')
+  f:close()
+  audio.poll_transcription_file(cfg)
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'start hello world second line third reset')
+  eq(state.get_last_read_offset(), #'reset\n')
+
+  vim.fn.delete(tmp)
+  state.clear()
+end)
+
+test('audio.insert_streaming_text respects modifiable and preserves extmarks', function()
+  local ns = vim.api.nvim_create_namespace('test_whisper_insert')
+  local other_ns = vim.api.nvim_create_namespace('test_whisper_other')
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'abcdef' })
+
+  local mark_start = vim.api.nvim_buf_set_extmark(buf, other_ns, 0, 1, { right_gravity = false })
+  local mark_end = vim.api.nvim_buf_set_extmark(buf, other_ns, 0, 5, { right_gravity = true })
+  local ins_mark = vim.api.nvim_buf_set_extmark(buf, ns, 0, 3, { right_gravity = true })
+
+  config.setup({ notifications = false, debug = false })
+  state.clear()
+  state.set_insert_position({ buf = buf, ns_id = ns, extmark_id = ins_mark })
+
+  -- Read-only buffer should not be modified
+  vim.api.nvim_set_option_value('modifiable', false, { buf = buf })
+  audio.insert_streaming_text('NOPE')
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'abcdef')
+
+  -- Modifiable buffer should insert via nvim_buf_set_text preserving extmarks
+  vim.api.nvim_set_option_value('modifiable', true, { buf = buf })
+  audio.insert_streaming_text('XYZ')
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'abcXYZdef')
+  eq(vim.api.nvim_buf_get_extmark_by_id(buf, other_ns, mark_start, {})[2], 1)
+  eq(vim.api.nvim_buf_get_extmark_by_id(buf, other_ns, mark_end, {})[2], 8)
+
+  state.clear()
+end)
+
+test('audio.manual_trigger_insertion guards against duplicate poll loops', function()
+  local defer_calls = 0
+  local orig_defer = vim.defer_fn
+  vim.defer_fn = function()
+    defer_calls = defer_calls + 1
+  end
+
+  local tmp = vim.fn.tempname()
+  local f = io.open(tmp, 'wb')
+  f:write('existing\n')
+  f:close()
+
+  config.setup({ enable_streaming = true, notifications = false, debug = false })
+  state.clear()
+  state.set_recording(true)
+  state.set_temp_file(tmp)
+  state.set_last_read_line(1)
+  state.set_last_read_offset(#'existing\n')
+
+  audio.manual_trigger_insertion()
+  eq(defer_calls, 1)
+  eq(state.is_processing(), true)
+
+  audio.manual_trigger_insertion()
+  eq(defer_calls, 1)
+
+  vim.defer_fn = orig_defer
+  vim.fn.delete(tmp)
+  state.clear()
+end)
+
+print(string.format('Tests finished: %d passed, %d failed', passed, failed))
+if failed > 0 then
+  vim.cmd('cquit 1')
+end

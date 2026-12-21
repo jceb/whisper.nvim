@@ -46,12 +46,8 @@ M.check = function()
   if vim.fn.isdirectory(model_dir) == 1 then
     health.ok('Model directory: ' .. model_dir)
 
-    -- Check write permissions
-    local test_file = model_dir .. '/.test'
-    local f = io.open(test_file, 'w')
-    if f then
-      f:close()
-      vim.fn.delete(test_file)
+    -- Check write permissions safely without creating a file on disk
+    if vim.fn.filewritable(model_dir) == 2 then
       health.ok('Model directory is writable')
     else
       health.error('Model directory is not writable: ' .. model_dir)

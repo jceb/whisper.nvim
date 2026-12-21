@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `tests/whisper_spec.lua`: Add headless Neovim unit tests covering `filter_text`, `should_insert_line`, `is_valid_language`, `config.defaults`/`config.setup`, `model` helpers, `notifications` suppression, incremental polling, `modifiable`/extmark-preserving streaming insertion, and duplicate trigger loop guarding.
+- `stylua.toml` and `.luacheckrc`: Add Lua formatting and linting configuration.
 - `CHANGELOG.md` to track repository changes.
 - `ROADMAP.md` to track project tasks and progress.
 - `AGENTS.md` with repository instructions for maintaining `CHANGELOG.md`, `ROADMAP.md`, and `README.md`.
@@ -14,6 +16,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Security review and additional reliability/performance improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 
 ### Changed
+- `lua/whisper/config.lua`:
+  - Compute default `threads` dynamically from available CPU cores (`uv.available_parallelism()` / `uv.cpu_info()`, falling back to `4`).
+  - Default `debug_file` to `vim.fn.stdpath('cache') .. '/whisper-debug.log'` instead of `/tmp/whisper-debug.log`.
+  - Remove the unused `show_whisper_output` option.
+- `lua/whisper/model.lua`:
+  - Export `get_available_models()` as the single source of truth for ordered model names and reuse it in `lua/whisper/init.lua`.
+  - Move `local uv = vim.uv or vim.loop` to module scope.
+- `lua/whisper/init.lua` & `lua/whisper/audio.lua`:
+  - Route all `vim.notify` calls through a `notify()` helper that respects `config.notifications`.
+  - Replace `vim.loop.new_timer()` in `lua/whisper/audio.lua` with `uv.new_timer()` (`vim.uv or vim.loop`).
+- `lua/whisper/health.lua`:
+  - Replace `.test` file creation write check with `vim.fn.filewritable(model_dir) == 2`.
+- `README.md`:
+  - Update default configuration documentation for dynamic `threads`, `debug_file`, and removal of `show_whisper_output`.
 - `lua/whisper/audio.lua`:
   - Read transcription temp files incrementally by byte offset via libuv (`read_new_lines_incremental()`) instead of re-reading the entire file on every poll, handling CRLF line endings, missing trailing newlines, and file truncation/replacement.
   - Use `vim.api.nvim_buf_set_text` in `insert_streaming_text()` to preserve extmarks and undo history, clamp insertion columns safely, handle multiline text, and skip insertion with a warning when the target buffer is not `modifiable`.

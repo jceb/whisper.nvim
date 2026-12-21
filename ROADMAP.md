@@ -26,14 +26,14 @@ Completed tasks are marked as `- [x]` and never deleted.
 - [x] Guard against concurrent model downloads in `lua/whisper/model.lua`
 
 ### Configuration, API & Maintainability
-- [ ] Respect `config.notifications` consistently across `lua/whisper/init.lua` and `lua/whisper/audio.lua`
-- [ ] Export a single-source-of-truth model list helper from `lua/whisper/model.lua` and reuse it in `lua/whisper/init.lua`
-- [ ] Implement or remove the unused `show_whisper_output` option in `lua/whisper/config.lua`
-- [ ] Compute default `threads` dynamically from available CPU cores instead of hardcoding `8` in `lua/whisper/config.lua`
-- [ ] Default `debug_file` to `vim.fn.stdpath('cache') .. '/whisper-debug.log'` instead of `/tmp/whisper-debug.log` in `lua/whisper/config.lua`
-- [ ] Use `local uv = vim.uv or vim.loop` in `lua/whisper/audio.lua` and `lua/whisper/model.lua` to avoid Neovim deprecation warnings
-- [ ] Replace `.test` write check in `lua/whisper/health.lua` with a safe writability check
-- [ ] Add unit tests (e.g., for `filter_text`, `should_insert_line`, `config.setup`, `model`) and Lua lint/format config (`stylua.toml` / `luacheck`)
+- [x] Respect `config.notifications` consistently across `lua/whisper/init.lua` and `lua/whisper/audio.lua`
+- [x] Export a single-source-of-truth model list helper from `lua/whisper/model.lua` and reuse it in `lua/whisper/init.lua`
+- [x] Implement or remove the unused `show_whisper_output` option in `lua/whisper/config.lua`
+- [x] Compute default `threads` dynamically from available CPU cores instead of hardcoding `8` in `lua/whisper/config.lua`
+- [x] Default `debug_file` to `vim.fn.stdpath('cache') .. '/whisper-debug.log'` instead of `/tmp/whisper-debug.log` in `lua/whisper/config.lua`
+- [x] Use `local uv = vim.uv or vim.loop` in `lua/whisper/audio.lua` and `lua/whisper/model.lua` to avoid Neovim deprecation warnings
+- [x] Replace `.test` write check in `lua/whisper/health.lua` with a safe writability check
+- [x] Add unit tests (e.g., for `filter_text`, `should_insert_line`, `config.setup`, `model`) and Lua lint/format config (`stylua.toml` / `luacheck`)
 
 ### Security
 - [x] Enforce HTTPS-only redirects (`--proto =https --proto-redir =https`), pin model revision, and verify SHA-256 checksums for downloaded models in `lua/whisper/model.lua`

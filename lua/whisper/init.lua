@@ -1,5 +1,11 @@
 local M = {}
 
+local function notify(config, message, level)
+  if config and config.notifications then
+    vim.notify(message, level)
+  end
+end
+
 M.setup = function(user_config)
   local config = require('whisper.config').setup(user_config)
 
@@ -22,7 +28,7 @@ M.setup = function(user_config)
     nargs = '?',
     desc = 'Download a whisper model',
     complete = function()
-      return { 'tiny.en', 'base.en', 'small.en', 'medium.en', 'large-v1', 'large-v2', 'large-v3' }
+      return require('whisper.model').get_available_models()
     end,
   })
 end
@@ -41,29 +47,30 @@ M.download_model = function(model_name)
 
   local model_info = model.get_model_info(model_name)
   if not model_info then
-    vim.notify('Unknown model: ' .. model_name, vim.log.levels.ERROR)
-    vim.notify(
-      'Available models: tiny.en, base.en, small.en, medium.en, large-v1, large-v2, large-v3',
+    notify(config, 'Unknown model: ' .. model_name, vim.log.levels.ERROR)
+    notify(
+      config,
+      'Available models: ' .. table.concat(model.get_available_models(), ', '),
       vim.log.levels.INFO
     )
     return
   end
 
   if model.model_exists(model_name) then
-    vim.notify('Model already exists: ' .. model_name, vim.log.levels.INFO)
+    notify(config, 'Model already exists: ' .. model_name, vim.log.levels.INFO)
     return
   end
 
   local size_mb = math.floor(model_info.size / 1024 / 1024)
-  vim.notify(string.format('Downloading %s model (%d MB)...', model_name, size_mb), vim.log.levels.INFO)
+  notify(config, string.format('Downloading %s model (%d MB)...', model_name, size_mb), vim.log.levels.INFO)
 
   model.download_model(model_name, function(progress)
     -- Progress callback (currently not used, curl doesn't provide easy progress)
   end, function(success, msg)
     if success then
-      vim.notify('Model downloaded: ' .. model_name, vim.log.levels.INFO)
+      notify(config, 'Model downloaded: ' .. model_name, vim.log.levels.INFO)
     else
-      vim.notify('Download failed: ' .. msg, vim.log.levels.ERROR)
+      notify(config, 'Download failed: ' .. msg, vim.log.levels.ERROR)
     end
   end)
 end
