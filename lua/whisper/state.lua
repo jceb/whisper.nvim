@@ -13,6 +13,8 @@ local state = {
   recording_buffer = nil, -- Buffer where recording started
   processing = false, -- True when manual trigger is waiting for text
   model_loaded = false, -- True when whisper model is loaded and ready
+  has_inserted_text = false, -- True once streaming insertion has actually inserted text
+  clear_msg_timer = nil, -- uv_timer_t handle to clear transient timeout message
   trigger_key = nil, -- The configured trigger key
   original_keymaps = nil, -- Original keymaps to restore { n = ..., i = ... }
 }
@@ -97,6 +99,22 @@ M.set_model_loaded = function(val)
   state.model_loaded = val
 end
 
+M.has_inserted_text = function()
+  return state.has_inserted_text
+end
+
+M.set_has_inserted_text = function(val)
+  state.has_inserted_text = val
+end
+
+M.get_clear_msg_timer = function()
+  return state.clear_msg_timer
+end
+
+M.set_clear_msg_timer = function(timer)
+  state.clear_msg_timer = timer
+end
+
 M.get_trigger_key = function()
   return state.trigger_key
 end
@@ -118,6 +136,12 @@ M.clear = function()
   if state.poll_timer then
     state.poll_timer:stop()
     state.poll_timer:close()
+  end
+
+  -- Stop clear-message timer if running
+  if state.clear_msg_timer then
+    state.clear_msg_timer:stop()
+    state.clear_msg_timer:close()
   end
 
   -- Remove manual trigger keymaps and restore originals
@@ -181,6 +205,8 @@ M.clear = function()
   state.recording_buffer = nil
   state.processing = false
   state.model_loaded = false
+  state.has_inserted_text = false
+  state.clear_msg_timer = nil
   state.trigger_key = nil
   state.original_keymaps = nil
 end

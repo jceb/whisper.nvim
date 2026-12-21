@@ -56,8 +56,53 @@ M.defaults = {
 
 M.config = nil
 
+local function validate_config(cfg)
+  local function assert_cond(cond, msg)
+    if not cond then
+      error('whisper.nvim: invalid config - ' .. msg, 3)
+    end
+  end
+
+  assert_cond(
+    type(cfg.threads) == 'number' and cfg.threads >= 1 and math.floor(cfg.threads) == cfg.threads,
+    'threads must be a positive integer'
+  )
+  assert_cond(type(cfg.step_ms) == 'number' and cfg.step_ms > 0, 'step_ms must be a positive number')
+  assert_cond(type(cfg.length_ms) == 'number' and cfg.length_ms > 0, 'length_ms must be a positive number')
+  assert_cond(
+    type(cfg.poll_interval_ms) == 'number' and cfg.poll_interval_ms > 0,
+    'poll_interval_ms must be a positive number'
+  )
+  assert_cond(
+    type(cfg.vad_thold) == 'number' and cfg.vad_thold >= 0 and cfg.vad_thold <= 1,
+    'vad_thold must be a number between 0 and 1'
+  )
+  assert_cond(type(cfg.modes) == 'table' and #cfg.modes > 0, 'modes must be a non-empty list of strings')
+  for i, mode in ipairs(cfg.modes) do
+    assert_cond(type(mode) == 'string' and mode ~= '', 'modes[' .. i .. '] must be a non-empty string')
+  end
+  assert_cond(type(cfg.keybind) == 'string' and cfg.keybind ~= '', 'keybind must be a non-empty string')
+  assert_cond(
+    type(cfg.manual_trigger_key) == 'string' and cfg.manual_trigger_key ~= '',
+    'manual_trigger_key must be a non-empty string'
+  )
+  assert_cond(type(cfg.model) == 'string' and cfg.model ~= '', 'model must be a non-empty string')
+  assert_cond(cfg.language == nil or type(cfg.language) == 'string', 'language must be a string or nil')
+  assert_cond(cfg.binary_path == nil or type(cfg.binary_path) == 'string', 'binary_path must be a string or nil')
+  assert_cond(cfg.debug_file == nil or type(cfg.debug_file) == 'string', 'debug_file must be a string or nil')
+
+  for _, key in ipairs({ 'notifications', 'auto_download_model', 'enable_streaming', 'filter_markers', 'debug' }) do
+    assert_cond(type(cfg[key]) == 'boolean', key .. ' must be a boolean')
+  end
+end
+
 M.setup = function(user_config)
-  M.config = vim.tbl_deep_extend('force', M.defaults, user_config or {})
+  if user_config ~= nil and type(user_config) ~= 'table' then
+    error('whisper.nvim: invalid config - expected table or nil', 2)
+  end
+  local merged = vim.tbl_deep_extend('force', M.defaults, user_config or {})
+  validate_config(merged)
+  M.config = merged
   return M.config
 end
 

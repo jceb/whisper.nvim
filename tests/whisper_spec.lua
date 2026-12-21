@@ -38,8 +38,8 @@ local state = require('whisper.state')
 local whisper = require('whisper')
 
 -- audio.filter_text
-test('audio.filter_text strips bracket and paren markers and trims', function()
-  eq(audio.filter_text('  [BLANK_AUDIO] hello (beeping) world [MUSIC]  '), 'hello  world')
+test('audio.filter_text strips bracket and paren markers, collapses whitespace, and trims', function()
+  eq(audio.filter_text('  [BLANK_AUDIO] hello (beeping) world [MUSIC]  '), 'hello world')
   eq(audio.filter_text('[BLANK_AUDIO]'), '')
   eq(audio.filter_text('(silence)'), '')
   eq(audio.filter_text(nil), '')
@@ -86,6 +86,27 @@ test('config.setup merges user options without mutating defaults', function()
   eq(cfg.notifications, false)
   eq(config.defaults.model, orig_model)
   eq(config.get().model, 'tiny.en')
+end)
+
+test('config.setup validates option types and ranges', function()
+  local invalid_configs = {
+    { threads = 0 },
+    { threads = 2.5 },
+    { step_ms = -1 },
+    { length_ms = 0 },
+    { poll_interval_ms = '1000' },
+    { vad_thold = 1.5 },
+    { vad_thold = -0.1 },
+    { modes = {} },
+    { modes = { '' } },
+    { notifications = 'yes' },
+  }
+  for _, bad in ipairs(invalid_configs) do
+    local ok = pcall(config.setup, bad)
+    eq(ok, false, 'expected config.setup to reject ' .. vim.inspect(bad))
+  end
+  -- Restore valid defaults
+  config.setup({})
 end)
 
 -- model helpers
@@ -176,12 +197,19 @@ test('audio.poll_transcription_file reads incrementally, handles CRLF/no-newline
   eq(state.get_last_read_offset(), off1)
   eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'start hello world')
 
-  -- Append CRLF and trailing line without newline
+  -- Append CRLF and trailing partial line without newline
   f = io.open(tmp, 'ab')
   f:write('second line\r\nthird')
   f:close()
+  -- Active poll holds back partial trailing line until newline or final flush
   audio.poll_transcription_file(cfg)
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'start hello world second line')
+  eq(state.get_last_read_offset(), #('[BLANK_AUDIO]\nhello world\nsecond line\r\n'))
+
+  -- Final flush reads the remaining partial line
+  audio.poll_transcription_file(cfg, true)
   eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'start hello world second line third')
+  eq(state.get_last_read_offset(), #('[BLANK_AUDIO]\nhello world\nsecond line\r\nthird'))
 
   -- Truncate and rewrite
   f = io.open(tmp, 'wb')
@@ -193,6 +221,95 @@ test('audio.poll_transcription_file reads incrementally, handles CRLF/no-newline
 
   vim.fn.delete(tmp)
   state.clear()
+end)
+
+test('audio.insert_streaming_text omits leading space when prior lines were filtered', function()
+  local cfg = { filter_markers = true, notifications = false, debug = false, enable_streaming = true }
+  local tmp = vim.fn.tempname()
+  local ns = vim.api.nvim_create_namespace('test_whisper_leading_space')
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { '' })
+  local mark = vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, { right_gravity = true })
+
+  state.clear()
+  state.set_temp_file(tmp)
+  state.set_insert_position({ buf = buf, ns_id = ns, extmark_id = mark })
+  state.set_recording_buffer(buf)
+
+  local f = io.open(tmp, 'wb')
+  f:write('[BLANK_AUDIO]\n')
+  f:close()
+  audio.poll_transcription_file(cfg)
+  eq(state.get_last_read_line(), 1)
+  eq(state.has_inserted_text(), false)
+
+  f = io.open(tmp, 'ab')
+  f:write('first real text\n')
+  f:close()
+  audio.poll_transcription_file(cfg)
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'first real text')
+  eq(state.has_inserted_text(), true)
+
+  vim.fn.delete(tmp)
+  state.clear()
+end)
+
+test('audio.on_recording_complete handles non-streaming multiline and streaming flush', function()
+  -- Non-streaming collects and filters all lines
+  local tmp = vim.fn.tempname()
+  local f = io.open(tmp, 'wb')
+  f:write('[BLANK_AUDIO]\nfirst line\n(coughing)\nsecond line\n')
+  f:close()
+
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_set_current_buf(buf)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { '' })
+  audio.on_recording_complete(tmp, { enable_streaming = false, filter_markers = true, notifications = false })
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'first line second line')
+
+  -- Streaming finalizes trailing partial line
+  local tmp2 = vim.fn.tempname()
+  local f2 = io.open(tmp2, 'wb')
+  f2:write('trailing partial')
+  f2:close()
+
+  local ns = vim.api.nvim_create_namespace('test_whisper_flush_exit')
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { '' })
+  local mark = vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, { right_gravity = true })
+  state.clear()
+  state.set_temp_file(tmp2)
+  state.set_insert_position({ buf = buf, ns_id = ns, extmark_id = mark })
+  state.set_recording_buffer(buf)
+  audio.on_recording_complete(tmp2, { enable_streaming = true, filter_markers = true, notifications = false })
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'trailing partial')
+  state.clear()
+end)
+
+test('audio.start_recording ignores re-entry when already recording', function()
+  local orig_find = require('whisper.binary').find_binary
+  local called = 0
+  require('whisper.binary').find_binary = function()
+    called = called + 1
+    return nil
+  end
+
+  state.clear()
+  state.set_recording(true)
+  audio.start_recording({ notifications = false, debug = false })
+  eq(called, 0)
+
+  require('whisper.binary').find_binary = orig_find
+  state.clear()
+end)
+
+test('insert.insert_text respects modifiable', function()
+  local insert = require('whisper.insert')
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_set_current_buf(buf)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'hello' })
+  vim.api.nvim_set_option_value('modifiable', false, { buf = buf })
+  insert.insert_text(' world')
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'hello')
 end)
 
 test('audio.insert_streaming_text respects modifiable and preserves extmarks', function()

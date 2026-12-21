@@ -185,6 +185,9 @@ M.download_model = function(model_name, on_progress, on_complete)
 
   local stdout = uv.new_pipe(false)
   local stderr = uv.new_pipe(false)
+  local stderr_chunks = {}
+  local stderr_bytes = 0
+  local max_stderr_bytes = 4096
 
   active_downloads[model_name] = true
 
@@ -229,7 +232,12 @@ M.download_model = function(model_name, on_progress, on_complete)
       else
         vim.fn.delete(tmp_dest)
         if on_complete then
-          on_complete(false, 'Download failed with code: ' .. code)
+          local detail = vim.trim(table.concat(stderr_chunks))
+          local msg = 'Download failed with code: ' .. code
+          if detail ~= '' then
+            msg = msg .. ' (' .. detail .. ')'
+          end
+          on_complete(false, msg)
         end
       end
     end)
@@ -246,7 +254,16 @@ M.download_model = function(model_name, on_progress, on_complete)
   end
 
   stdout:read_start(function(err, data) end)
-  stderr:read_start(function(err, data) end)
+  stderr:read_start(function(_err, data)
+    if data and stderr_bytes < max_stderr_bytes then
+      local remaining = max_stderr_bytes - stderr_bytes
+      if #data > remaining then
+        data = data:sub(1, remaining)
+      end
+      table.insert(stderr_chunks, data)
+      stderr_bytes = stderr_bytes + #data
+    end
+  end)
 
   return handle
 end

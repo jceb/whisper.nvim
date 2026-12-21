@@ -111,7 +111,8 @@ M.filter_text = function(text)
   -- Remove all (...) markers like (beeping)
   text = text:gsub('%(.-%)', '')
 
-  -- Trim whitespace
+  -- Collapse repeated whitespace and trim
+  text = text:gsub('%s+', ' ')
   text = text:match('^%s*(.-)%s*$') or ''
 
   return text
@@ -135,8 +136,8 @@ M.insert_streaming_text = function(text)
     return
   end
 
-  -- Add space prefix if not first insertion
-  if state.get_last_read_line() > 0 then
+  -- Add space prefix if text has already been inserted in this session
+  if state.has_inserted_text() then
     text = ' ' .. text
     debug_log(config, 'Added space prefix: ' .. format_transcript_for_log(config, text))
   end
@@ -145,6 +146,7 @@ M.insert_streaming_text = function(text)
   if not insert_pos then
     debug_log(config, 'No insert position, using fallback insert.insert_text')
     insert.insert_text(text)
+    state.set_has_inserted_text(true)
     return
   end
 
@@ -154,6 +156,7 @@ M.insert_streaming_text = function(text)
   if not ok or not valid then
     debug_log(config, 'Buffer invalid, using fallback insert.insert_text')
     insert.insert_text(text)
+    state.set_has_inserted_text(true)
     return
   end
 
@@ -208,6 +211,8 @@ M.insert_streaming_text = function(text)
     return
   end
 
+  state.set_has_inserted_text(true)
+
   -- Update insert position
   local new_row = row + #replacement - 1
   local new_col
@@ -233,8 +238,9 @@ M.insert_streaming_text = function(text)
   debug_log(config, '<<< insert_streaming_text complete')
 end
 
--- Read newly appended lines incrementally from start_offset using libuv
-local function read_new_lines_incremental(temp_file, start_offset)
+-- Read newly appended lines incrementally from start_offset using libuv.
+-- When flush_partial is false/nil, only complete newline-terminated lines are consumed.
+local function read_new_lines_incremental(temp_file, start_offset, flush_partial)
   local stat = uv.fs_stat(temp_file)
   if not stat or not stat.size then
     return nil, start_offset or 0, 'stat failed'
@@ -283,6 +289,18 @@ local function read_new_lines_incremental(temp_file, start_offset)
   end
 
   local data = table.concat(chunks)
+  local consumed_len = #data
+
+  if not flush_partial then
+    local last_nl = data:match('.*\n()')
+    if not last_nl then
+      -- No complete newline yet; wait for more data
+      return {}, offset, nil
+    end
+    consumed_len = last_nl - 1
+    data = data:sub(1, consumed_len)
+  end
+
   local lines = {}
   for line in (data .. '\n'):gmatch('(.-)\n') do
     if line:sub(-1) == '\r' then
@@ -296,11 +314,11 @@ local function read_new_lines_incremental(temp_file, start_offset)
     table.remove(lines, #lines)
   end
 
-  return lines, pos, nil
+  return lines, offset + consumed_len, nil
 end
 
 -- File polling (v0.1.1)
-M.poll_transcription_file = function(config)
+M.poll_transcription_file = function(config, flush_partial)
   debug_log(config, '--- poll_transcription_file called ---')
 
   local temp_file = state.get_temp_file()
@@ -320,7 +338,7 @@ M.poll_transcription_file = function(config)
   end
 
   local last_offset = state.get_last_read_offset()
-  local lines, new_offset, read_err = read_new_lines_incremental(temp_file, last_offset)
+  local lines, new_offset, read_err = read_new_lines_incremental(temp_file, last_offset, flush_partial)
   if not lines then
     debug_log(config, 'Failed to read file incrementally: ' .. tostring(read_err))
     return
@@ -422,7 +440,26 @@ M.manual_trigger_insertion = function()
           state.set_processing(false)
           if config.notifications then
             vim.cmd('echohl WarningMsg | echo "No transcription (silence or timeout)" | echohl None')
-            vim.defer_fn(function() vim.cmd('echo ""') end, 2000)
+            local prev_timer = state.get_clear_msg_timer()
+            if prev_timer then
+              prev_timer:stop()
+              prev_timer:close()
+              state.set_clear_msg_timer(nil)
+            end
+            local clear_timer = uv.new_timer()
+            state.set_clear_msg_timer(clear_timer)
+            clear_timer:start(
+              2000,
+              0,
+              vim.schedule_wrap(function()
+                clear_timer:stop()
+                clear_timer:close()
+                if state.get_clear_msg_timer() == clear_timer then
+                  state.set_clear_msg_timer(nil)
+                  vim.cmd('echo ""')
+                end
+              end)
+            )
           end
         end
       end
@@ -471,11 +508,16 @@ M.stop_polling = function(config)
     state.set_poll_timer(nil)
   end
 
-  -- Final poll to catch remaining text
-  M.poll_transcription_file(config)
+  -- Final poll to catch remaining text (including any partial trailing line)
+  M.poll_transcription_file(config, true)
 end
 
 M.start_recording = function(config)
+  if state.is_recording() then
+    debug_log(config, 'Already recording, ignoring start_recording')
+    return
+  end
+
   -- Clear debug file for fresh session
   clear_debug_file(config)
   debug_log(config, '@@@ START_RECORDING called @@@')
@@ -511,7 +553,9 @@ M.start_recording = function(config)
       model.download_model(config.model, nil, function(success, msg)
         if success then
           notify(config, 'Model downloaded successfully!', vim.log.levels.INFO)
-          M.start_recording(config) -- Retry after download
+          if not state.is_recording() then
+            M.start_recording(config) -- Retry after download
+          end
         else
           notify(config, 'Model download failed: ' .. msg, vim.log.levels.ERROR)
         end
@@ -548,6 +592,7 @@ M.start_recording = function(config)
 
     state.set_last_read_line(0)
     state.set_last_read_offset(0)
+    state.set_has_inserted_text(false)
     state.set_recording_buffer(buf)
 
     -- Set up manual trigger keybind
@@ -558,14 +603,18 @@ M.start_recording = function(config)
     -- Store the trigger key for later cleanup
     state.set_trigger_key(trigger_key)
 
-    -- Save original keymaps before overriding
+    -- Save original buffer-local keymaps before overriding.
+    -- vim.fn.maparg(..., true) sets `buffer = 1` (flag, not bufnr) for buffer-local maps.
     local original_keymaps = {}
-    local existing_n = vim.fn.maparg(trigger_key, 'n', false, true)
-    local existing_i = vim.fn.maparg(trigger_key, 'i', false, true)
-    if existing_n and existing_n.buffer == buf then
+    local existing_n, existing_i
+    vim.api.nvim_buf_call(buf, function()
+      existing_n = vim.fn.maparg(trigger_key, 'n', false, true)
+      existing_i = vim.fn.maparg(trigger_key, 'i', false, true)
+    end)
+    if existing_n and existing_n.buffer == 1 then
       original_keymaps.n = existing_n
     end
-    if existing_i and existing_i.buffer == buf then
+    if existing_i and existing_i.buffer == 1 then
       original_keymaps.i = existing_i
     end
     state.set_original_keymaps(original_keymaps)
@@ -723,14 +772,22 @@ M.on_recording_complete = function(temp_file, config)
       return
     end
 
-    local text = lines[#lines]
-
-    -- Apply filtering if enabled
-    if config.filter_markers then
-      text = M.filter_text(text)
-    else
-      text = text:match('^%s*(.-)%s*$')
+    local collected = {}
+    for _, line in ipairs(lines) do
+      if config.filter_markers then
+        local should_insert, filtered = M.should_insert_line(line)
+        if should_insert then
+          table.insert(collected, filtered)
+        end
+      else
+        local trimmed = line:match('^%s*(.-)%s*$') or ''
+        if trimmed ~= '' then
+          table.insert(collected, trimmed)
+        end
+      end
     end
+
+    local text = table.concat(collected, ' ')
 
     if text == '' then
       notify(config, 'Transcription was empty', vim.log.levels.WARN)
@@ -746,7 +803,8 @@ M.on_recording_complete = function(temp_file, config)
       vim.log.levels.INFO
     )
   else
-    -- Streaming mode: just notify completion
+    -- Streaming mode: poll any remaining output flushed before process exit
+    M.poll_transcription_file(config, true)
     notify(config, 'Transcription complete', vim.log.levels.INFO)
   end
 

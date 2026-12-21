@@ -17,6 +17,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Security review and additional reliability/performance improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 
 ### Changed
+- `lua/whisper/audio.lua`:
+  - Fix buffer-local keymap preservation by checking `existing.buffer == 1` via `vim.api.nvim_buf_call(buf, ...)` instead of comparing against the buffer handle `buf`.
+  - Hold back incomplete trailing lines without `\n` in `read_new_lines_incremental()` during active polling and flush partial trailing lines on final poll (`stop_polling()` and `on_recording_complete()`).
+  - Track `has_inserted_text` instead of `last_read_line > 0` before prepending a space in `insert_streaming_text()` so filtered-only lines don't cause a leading space.
+  - Collapse repeated whitespace in `filter_text()` after stripping `[...]` and `(...)` markers.
+  - Guard `start_recording()` against re-entry when already recording (including after async `auto_download_model` completion).
+  - Perform a final `poll_transcription_file(config, true)` in `on_recording_complete()` (streaming mode) so text flushed before process exit isn't dropped.
+  - Collect and filter all lines in `on_recording_complete()` (non-streaming mode) instead of only `lines[#lines]`, guarding `:match()` against `nil`.
+  - Track and cancel the 2-second timeout message clear timer via `state.set_clear_msg_timer()` so it doesn't clear unrelated command-line messages after `state.clear()`.
+- `lua/whisper/state.lua`:
+  - Track `has_inserted_text` (`has_inserted_text()` / `set_has_inserted_text()`) and `clear_msg_timer` (`get_clear_msg_timer()` / `set_clear_msg_timer()`), stopping/closing/resetting both in `clear()`.
+- `lua/whisper/insert.lua`:
+  - Check `modifiable` before mutating buffers, handle multi-line text using `vim.api.nvim_buf_set_text` in insert mode (preserving extmarks/undo), and use `"_c` in visual mode to avoid clobbering the unnamed register.
+- `lua/whisper/model.lua`:
+  - Capture bounded `curl` `stderr` output (up to 4096 bytes) in `download_model()` and append it to failure messages.
+- `lua/whisper/config.lua`:
+  - Validate `user_config` option types and ranges in `setup()` (`threads`, `step_ms`, `length_ms`, `poll_interval_ms`, `vad_thold`, `modes`, `keybind`, `manual_trigger_key`, `model`, `language`, `binary_path`, `debug_file`, and boolean flags).
+- `tests/whisper_spec.lua`:
+  - Update whitespace collapse and partial-line polling assertions; add tests for `config.setup` validation, leading-space tracking after filtered lines, `on_recording_complete` non-streaming/streaming behavior, `start_recording` re-entry guard, and `insert.insert_text` `modifiable` check.
 - `AGENTS.md`: Expand repository instructions with project overview, module map, Neovim/security/safety conventions, code style rules, and testing commands; clarify using `jj` and creating a new Conventional Commits change for every significant change.
 - `lua/whisper/config.lua`:
   - Compute default `threads` dynamically from available CPU cores (`uv.available_parallelism()` / `uv.cpu_info()`, falling back to `4`).

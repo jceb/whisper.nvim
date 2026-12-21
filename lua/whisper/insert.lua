@@ -5,22 +5,35 @@ M.insert_text = function(text)
     return
   end
 
+  local buf = vim.api.nvim_get_current_buf()
+  local mod_ok, modifiable = pcall(vim.api.nvim_get_option_value, 'modifiable', { buf = buf })
+  if not mod_ok or not modifiable then
+    return
+  end
+
   local mode = vim.api.nvim_get_mode().mode
 
   if mode == 'i' then
-    -- Insert mode: insert at cursor
+    -- Insert mode: insert at cursor using nvim_buf_set_text to preserve extmarks and undo
     local row, col = unpack(vim.api.nvim_win_get_cursor(0))
     local line = vim.api.nvim_get_current_line()
-    local new_line = line:sub(1, col) .. text .. line:sub(col + 1)
-    vim.api.nvim_set_current_line(new_line)
-    vim.api.nvim_win_set_cursor(0, { row, col + #text })
+    if col < 0 then
+      col = 0
+    elseif col > #line then
+      col = #line
+    end
+    local replacement = vim.split(text, '\n', { plain = true })
+    vim.api.nvim_buf_set_text(buf, row - 1, col, row - 1, col, replacement)
+    local new_row = row + #replacement - 1
+    local new_col = #replacement == 1 and (col + #replacement[1]) or #replacement[#replacement]
+    vim.api.nvim_win_set_cursor(0, { new_row, new_col })
   elseif mode == 'n' then
     -- Normal mode: paste after cursor without clobbering registers
     local lines = vim.split(text, '\n', { plain = true })
     vim.api.nvim_put(lines, 'c', true, true)
   elseif mode == 'v' or mode == 'V' or mode == '\22' then -- \22 is visual block mode
-    -- Visual mode: replace selection
-    vim.cmd('normal! c')
+    -- Visual mode: replace selection without clobbering unnamed register
+    vim.cmd('normal! "_c')
     local lines = vim.split(text, '\n', { plain = true })
     vim.api.nvim_put(lines, 'c', true, true)
   end

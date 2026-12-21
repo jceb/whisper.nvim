@@ -52,17 +52,17 @@ Completed tasks are marked as `- [x]` and never deleted.
 ## Follow-up Code Review Improvements (Planned)
 
 ### Code Quality & Correctness
-- [ ] Fix buffer-local keymap preservation in `lua/whisper/audio.lua`: `vim.fn.maparg(..., true)` returns `buffer = 1` (flag), not the buffer number `buf`, so `existing_n.buffer == buf` fails for every buffer other than buffer 1
-- [ ] Avoid splitting incomplete lines in `lua/whisper/audio.lua` `read_new_lines_incremental()` by advancing `last_read_offset` only up to the last `\n` during active polling and flushing any trailing partial line on final poll
-- [ ] Track whether any text was actually inserted (instead of `state.get_last_read_line() > 0`) in `lua/whisper/audio.lua` `insert_streaming_text()` so filtered-only earlier lines don't cause a leading space on the first inserted chunk
-- [ ] Collapse repeated whitespace in `lua/whisper/audio.lua` `filter_text()` after stripping `[...]` and `(...)` markers
-- [ ] Guard `start_recording()` in `lua/whisper/audio.lua` against re-entry when recording is already active (including after async `auto_download_model` completion)
-- [ ] Poll any remaining transcription output after `whisper-stream` exits in `lua/whisper/audio.lua` `on_recording_complete()` (streaming mode) so text flushed between `stop_polling()` and `SIGTERM` exit isn't dropped
-- [ ] Collect and filter all lines instead of only `lines[#lines]` in `lua/whisper/audio.lua` `on_recording_complete()` non-streaming mode, and guard against `nil` from `:match()`
-- [ ] Handle multi-line text, check `modifiable`, use `vim.api.nvim_buf_set_text` in insert mode, and avoid clobbering the unnamed register in visual mode (`"_c`) in `lua/whisper/insert.lua`
-- [ ] Capture and surface bounded `curl` `stderr` output in `lua/whisper/model.lua` `download_model()` so failed downloads include actionable error details
-- [ ] Track/cancel the 2-second timeout message clear timer in `lua/whisper/audio.lua` `manual_trigger_insertion()` so it doesn't clear unrelated command-line messages after `state.clear()`
-- [ ] Validate `user_config` option types/ranges (e.g., `poll_interval_ms`, `step_ms`, `length_ms`, `vad_thold`, `threads`, `modes`) in `lua/whisper/config.lua` `setup()`
+- [x] Fix buffer-local keymap preservation in `lua/whisper/audio.lua`: `vim.fn.maparg(..., true)` returns `buffer = 1` (flag), not the buffer number `buf`, so `existing_n.buffer == buf` fails for every buffer other than buffer 1
+- [x] Avoid splitting incomplete lines in `lua/whisper/audio.lua` `read_new_lines_incremental()` by advancing `last_read_offset` only up to the last `\n` during active polling and flushing any trailing partial line on final poll
+- [x] Track whether any text was actually inserted (instead of `state.get_last_read_line() > 0`) in `lua/whisper/audio.lua` `insert_streaming_text()` so filtered-only earlier lines don't cause a leading space on the first inserted chunk
+- [x] Collapse repeated whitespace in `lua/whisper/audio.lua` `filter_text()` after stripping `[...]` and `(...)` markers
+- [x] Guard `start_recording()` in `lua/whisper/audio.lua` against re-entry when recording is already active (including after async `auto_download_model` completion)
+- [x] Poll any remaining transcription output after `whisper-stream` exits in `lua/whisper/audio.lua` `on_recording_complete()` (streaming mode) so text flushed between `stop_polling()` and `SIGTERM` exit isn't dropped
+- [x] Collect and filter all lines instead of only `lines[#lines]` in `lua/whisper/audio.lua` `on_recording_complete()` non-streaming mode, and guard against `nil` from `:match()`
+- [x] Handle multi-line text, check `modifiable`, use `vim.api.nvim_buf_set_text` in insert mode, and avoid clobbering the unnamed register in visual mode (`"_c`) in `lua/whisper/insert.lua`
+- [x] Capture and surface bounded `curl` `stderr` output in `lua/whisper/model.lua` `download_model()` so failed downloads include actionable error details
+- [x] Track/cancel the 2-second timeout message clear timer in `lua/whisper/audio.lua` `manual_trigger_insertion()` so it doesn't clear unrelated command-line messages after `state.clear()`
+- [x] Validate `user_config` option types/ranges (e.g., `poll_interval_ms`, `step_ms`, `length_ms`, `vad_thold`, `threads`, `modes`) in `lua/whisper/config.lua` `setup()`
 
 ### Security
 - [ ] Prevent symlink clobbering on `tmp_dest` in `lua/whisper/model.lua` `download_model()` by using a unique temp file or removing/verifying `tmp_dest` with `fs_lstat` (`type == 'file'`) before renaming, and validate downloaded file size against `model_info.size` even when `sha256` is `nil`
