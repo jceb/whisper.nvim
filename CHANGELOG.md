@@ -13,6 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Code review improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 - Security review and additional reliability/performance improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 
+### Changed
+- `lua/whisper/audio.lua`:
+  - Read transcription temp files incrementally by byte offset via libuv (`read_new_lines_incremental()`) instead of re-reading the entire file on every poll, handling CRLF line endings, missing trailing newlines, and file truncation/replacement.
+  - Use `vim.api.nvim_buf_set_text` in `insert_streaming_text()` to preserve extmarks and undo history, clamp insertion columns safely, handle multiline text, and skip insertion with a warning when the target buffer is not `modifiable`.
+  - Guard `manual_trigger_insertion()` against starting duplicate concurrent `vim.defer_fn` polling loops when already processing, and stop polling early if recording or processing stops.
+- `lua/whisper/state.lua`:
+  - Track `last_read_offset` (with `get_last_read_offset()` / `set_last_read_offset()`) and reset it in `clear()`.
+
 ### Fixed
 - `lua/whisper/health.lua`: Use `vim.fn.has('nvim-0.8') == 1` so Neovim 1.0+ passes the version check, and report an error when `config.model` is unknown.
 - `lua/whisper/audio.lua`:

@@ -7,7 +7,8 @@ local state = {
 
   -- Streaming state
   poll_timer = nil, -- uv_timer_t handle
-  last_read_line = 0, -- Track file position (line number)
+  last_read_line = 0, -- Track file position (line count)
+  last_read_offset = 0, -- Track file position (byte offset)
   insert_position = nil, -- { buf, row, col } - where to insert next chunk
   recording_buffer = nil, -- Buffer where recording started
   processing = false, -- True when manual trigger is waiting for text
@@ -54,6 +55,14 @@ end
 
 M.set_last_read_line = function(line_num)
   state.last_read_line = line_num
+end
+
+M.get_last_read_offset = function()
+  return state.last_read_offset
+end
+
+M.set_last_read_offset = function(offset)
+  state.last_read_offset = offset
 end
 
 M.get_insert_position = function()
@@ -167,6 +176,7 @@ M.clear = function()
   state.temp_file = nil
   state.poll_timer = nil
   state.last_read_line = 0
+  state.last_read_offset = 0
   state.insert_position = nil
   state.recording_buffer = nil
   state.processing = false

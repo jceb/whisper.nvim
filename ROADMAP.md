@@ -45,6 +45,6 @@ Completed tasks are marked as `- [x]` and never deleted.
 
 ### Additional Reliability & Performance
 - [x] Close `stdout` and `stderr` pipes when `vim.loop.spawn` fails in `lua/whisper/model.lua` to prevent file descriptor leaks
-- [ ] Guard `manual_trigger_insertion()` in `lua/whisper/audio.lua` against starting duplicate concurrent `vim.defer_fn` polling loops when already processing
-- [ ] Read transcription temp file incrementally (by byte offset or line count) in `lua/whisper/audio.lua` instead of re-reading the entire file on every poll
-- [ ] Use `vim.api.nvim_buf_set_text` (and check `modifiable`) in `lua/whisper/audio.lua` `insert_streaming_text()` to preserve extmarks/undo and handle read-only buffers gracefully
+- [x] Guard `manual_trigger_insertion()` in `lua/whisper/audio.lua` against starting duplicate concurrent `vim.defer_fn` polling loops when already processing
+- [x] Read transcription temp file incrementally (by byte offset or line count) in `lua/whisper/audio.lua` instead of re-reading the entire file on every poll
+- [x] Use `vim.api.nvim_buf_set_text` (and check `modifiable`) in `lua/whisper/audio.lua` `insert_streaming_text()` to preserve extmarks/undo and handle read-only buffers gracefully

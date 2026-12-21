@@ -150,6 +150,16 @@ M.insert_streaming_text = function(text)
     return
   end
 
+  -- Check if buffer is modifiable before editing
+  local mod_ok, modifiable = pcall(vim.api.nvim_get_option_value, 'modifiable', { buf = buf })
+  if not mod_ok or not modifiable then
+    debug_log(config, 'Buffer is not modifiable, skipping streaming insertion')
+    if config.notifications then
+      vim.notify('Buffer is read-only; cannot insert transcription', vim.log.levels.WARN)
+    end
+    return
+  end
+
   local row, col
   if insert_pos.extmark_id and insert_pos.ns_id then
     local mark_ok, mark_pos =
@@ -167,7 +177,7 @@ M.insert_streaming_text = function(text)
   end
   debug_log(config, string.format('Insert position: buf=%d, row=%d, col=%d', buf, row, col))
 
-  -- Get current line
+  -- Get current line length to clamp column safely
   local line
   ok, line = pcall(vim.api.nvim_buf_get_lines, buf, row - 1, row, false)
   if not ok or not line or not line[1] then
@@ -175,33 +185,113 @@ M.insert_streaming_text = function(text)
     return
   end
 
-  debug_log(config, 'Current line length: ' .. #line[1])
+  local line_len = #line[1]
+  if col < 0 then
+    col = 0
+  elseif col > line_len then
+    col = line_len
+  end
 
-  -- Insert text at position
-  local new_line = line[1]:sub(1, col) .. text .. line[1]:sub(col + 1)
-  debug_log(config, 'Line updated (' .. #new_line .. ' bytes)')
-  local set_ok = pcall(vim.api.nvim_buf_set_lines, buf, row - 1, row, false, { new_line })
+  debug_log(config, 'Current line length: ' .. line_len)
+
+  -- Insert text at position using nvim_buf_set_text to preserve extmarks and undo
+  local replacement = vim.split(text, '\n', { plain = true })
+  local set_ok, set_err =
+    pcall(vim.api.nvim_buf_set_text, buf, row - 1, col, row - 1, col, replacement)
   if not set_ok then
-    debug_log(config, 'Failed to set buffer line')
+    debug_log(config, 'Failed to insert buffer text: ' .. tostring(set_err))
     return
   end
 
   -- Update insert position
-  local new_col = col + #text
+  local new_row = row + #replacement - 1
+  local new_col
+  if #replacement == 1 then
+    new_col = col + #replacement[1]
+  else
+    new_col = #replacement[#replacement]
+  end
+
   if insert_pos.extmark_id and insert_pos.ns_id then
-    pcall(vim.api.nvim_buf_set_extmark, buf, insert_pos.ns_id, row - 1, new_col, {
+    pcall(vim.api.nvim_buf_set_extmark, buf, insert_pos.ns_id, new_row - 1, new_col, {
       id = insert_pos.extmark_id,
       right_gravity = true,
     })
   else
     state.set_insert_position({
       buf = buf,
-      row = row,
+      row = new_row,
       col = new_col,
     })
   end
-  debug_log(config, 'Updated insert position to col=' .. new_col)
+  debug_log(config, string.format('Updated insert position to row=%d, col=%d', new_row, new_col))
   debug_log(config, '<<< insert_streaming_text complete')
+end
+
+-- Read newly appended lines incrementally from start_offset using libuv
+local function read_new_lines_incremental(temp_file, start_offset)
+  local stat = uv.fs_stat(temp_file)
+  if not stat or not stat.size then
+    return nil, start_offset or 0, 'stat failed'
+  end
+
+  local size = stat.size
+  local offset = start_offset or 0
+
+  -- Handle file truncation or replacement
+  if size < offset then
+    offset = 0
+  end
+
+  if size == offset then
+    return {}, offset, nil
+  end
+
+  local fd, open_err = uv.fs_open(temp_file, 'r', tonumber('444', 8))
+  if not fd then
+    return nil, offset, open_err or 'open failed'
+  end
+
+  local chunks = {}
+  local pos = offset
+  local remaining = size - offset
+  local read_err = nil
+
+  while remaining > 0 do
+    local chunk, err = uv.fs_read(fd, remaining, pos)
+    if not chunk then
+      read_err = err or 'read failed'
+      break
+    end
+    if #chunk == 0 then
+      break
+    end
+    table.insert(chunks, chunk)
+    pos = pos + #chunk
+    remaining = remaining - #chunk
+  end
+
+  uv.fs_close(fd)
+
+  if read_err then
+    return nil, offset, read_err
+  end
+
+  local data = table.concat(chunks)
+  local lines = {}
+  for line in (data .. '\n'):gmatch('(.-)\n') do
+    if line:sub(-1) == '\r' then
+      line = line:sub(1, -2)
+    end
+    table.insert(lines, line)
+  end
+
+  -- Remove the synthetic trailing empty line created when data ends with '\n'
+  if data:sub(-1) == '\n' and #lines > 0 then
+    table.remove(lines, #lines)
+  end
+
+  return lines, pos, nil
 end
 
 -- File polling (v0.1.1)
@@ -224,28 +314,23 @@ M.poll_transcription_file = function(config)
     return
   end
 
-  -- Read all lines safely
-  local ok, lines = pcall(vim.fn.readfile, temp_file)
-  if not ok then
-    debug_log(config, 'Failed to read file: ' .. tostring(lines))
-    return
-  end
-
+  local last_offset = state.get_last_read_offset()
+  local lines, new_offset, read_err = read_new_lines_incremental(temp_file, last_offset)
   if not lines then
-    debug_log(config, 'Lines is nil')
+    debug_log(config, 'Failed to read file incrementally: ' .. tostring(read_err))
     return
   end
 
-  debug_log(config, 'Total lines in file: ' .. #lines)
+  debug_log(config, string.format('Incremental read: %d new lines (%d -> %d bytes)', #lines, last_offset, new_offset))
   local last_read = state.get_last_read_line()
   debug_log(config, 'Last read line: ' .. last_read)
   local new_lines = {}
 
-  -- Collect new lines (1-indexed)
-  for i = last_read + 1, #lines do
-    debug_log(config, 'Line ' .. i .. ': ' .. format_transcript_for_log(config, lines[i]))
+  -- Collect new lines
+  for i, line in ipairs(lines) do
+    debug_log(config, 'Line ' .. (last_read + i) .. ': ' .. format_transcript_for_log(config, line))
     if config.filter_markers then
-      local should_insert, filtered = M.should_insert_line(lines[i])
+      local should_insert, filtered = M.should_insert_line(line)
       if should_insert then
         debug_log(config, 'After filter: ' .. format_transcript_for_log(config, filtered))
         table.insert(new_lines, filtered)
@@ -254,7 +339,7 @@ M.poll_transcription_file = function(config)
       end
     else
       -- No filtering, just trim
-      local trimmed = lines[i]:match('^%s*(.-)%s*$') or ''
+      local trimmed = line:match('^%s*(.-)%s*$') or ''
       if trimmed ~= '' then
         table.insert(new_lines, trimmed)
       end
@@ -272,9 +357,13 @@ M.poll_transcription_file = function(config)
     debug_log(config, 'No new text to insert')
   end
 
-  -- Update position
-  state.set_last_read_line(#lines)
-  debug_log(config, 'Updated last_read_line to: ' .. #lines)
+  -- Update positions
+  state.set_last_read_offset(new_offset)
+  state.set_last_read_line(last_read + #lines)
+  debug_log(
+    config,
+    string.format('Updated last_read_offset=%d, last_read_line=%d', new_offset, last_read + #lines)
+  )
 end
 
 -- Manual trigger for insertion (v0.1.1)
@@ -284,6 +373,11 @@ M.manual_trigger_insertion = function()
   if state.is_recording() then
     debug_log(config, 'Recording active, triggering poll')
     if config.enable_streaming then
+      if state.is_processing() then
+        debug_log(config, 'Already processing manual trigger, skipping duplicate poll loop')
+        return
+      end
+
       -- Set processing state
       state.set_processing(true)
 
@@ -298,6 +392,11 @@ M.manual_trigger_insertion = function()
 
       -- Poll repeatedly until text appears
       local function poll_until_text()
+        if not state.is_recording() or not state.is_processing() then
+          debug_log(config, 'Recording or processing stopped, ending manual trigger poll loop')
+          return
+        end
+
         poll_count = poll_count + 1
         M.poll_transcription_file(config)
         local current_read = state.get_last_read_line()
@@ -442,6 +541,7 @@ M.start_recording = function(config)
     })
 
     state.set_last_read_line(0)
+    state.set_last_read_offset(0)
     state.set_recording_buffer(buf)
 
     -- Set up manual trigger keybind
