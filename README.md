@@ -36,7 +36,7 @@ brew install whisper-cpp
 
 ```lua
 {
-  'Avi-D-coder/whisper.nvim',
+  'jceb/whisper.nvim',
   config = function()
     require('whisper').setup({
       model = 'base.en',
