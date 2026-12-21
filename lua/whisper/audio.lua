@@ -660,11 +660,11 @@ M.start_recording = function(config)
     state.set_original_keymaps(original_keymaps)
 
     -- Set our keymaps
-    vim.keymap.set('n', trigger_key, M.manual_trigger_insertion, { buffer = buf, desc = trigger_desc })
+    vim.keymap.set('n', trigger_key, M.manual_trigger_insertion, { buffer = buf, nowait = true, desc = trigger_desc })
     vim.keymap.set('i', trigger_key, function()
       vim.schedule(M.manual_trigger_insertion)
       return trigger_key -- Still insert the original key in insert mode
-    end, { buffer = buf, expr = true, desc = trigger_desc })
+    end, { buffer = buf, expr = true, nowait = true, desc = trigger_desc })
     debug_log(config, trigger_key .. ' keybind configured')
   else
     debug_log(config, 'Streaming disabled')

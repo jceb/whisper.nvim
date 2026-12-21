@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Add tests for `model.validate_downloaded_file` (symlinks and undersized files) and `audio.create_secure_temp_file` (`0600` regular file).
 
 ### Changed
+- `lua/whisper/audio.lua`: Set `nowait = true` on the buffer-local `manual_trigger_key` mappings in normal and insert modes so `<Space>` triggers immediately even when it is mapped as `<leader>`.
 - `lua/whisper/config.lua`, `README.md`, `tests/whisper_spec.lua`: Remove `'i'` from the default `modes` list (now `{ 'n' }`) so `gW` does not delay typing `g` in insert mode.
 - `lua/whisper/config.lua`, `README.md`, `tests/whisper_spec.lua`: Change default `keybind` from `<C-g>` to `gW`.
 - `README.md`: Expand the `manual_trigger_key` documentation with lifecycle, polling/timeout behavior, insert-mode `expr` behavior, and the `step_ms` vs. `poll_interval_ms` note.
