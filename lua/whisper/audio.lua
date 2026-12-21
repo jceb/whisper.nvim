@@ -513,7 +513,7 @@ end
 M.start_polling = function(config)
   debug_log(config, '*** Starting polling timer ***')
   local timer = uv.new_timer()
-  local poll_interval = config.poll_interval_ms or 30000
+  local poll_interval = config.poll_interval_ms or 5000
   debug_log(config, 'Poll interval: ' .. poll_interval .. 'ms')
 
   timer:start(
@@ -670,9 +670,9 @@ M.start_recording = function(config)
     '-t',
     tostring(config.threads or 4),
     '--step',
-    tostring(config.step_ms or 15000),
+    tostring(config.step_ms or 5000),
     '--length',
-    tostring(config.length_ms or 30000),
+    tostring(config.length_ms or 8000),
     '--vad-thold',
     string.format('%.2f', config.vad_thold or 0.60),
     '-f',

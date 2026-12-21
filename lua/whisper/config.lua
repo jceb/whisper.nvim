@@ -28,14 +28,14 @@ M.defaults = {
 
   -- Whisper parameters
   threads = get_default_threads(), -- Auto-detected from available CPU cores
-  step_ms = 20000, -- Process audio every 20 seconds (battery friendly, use smaller value for faster Space bar)
-  length_ms = 25000, -- 25 second audio buffer (longer context than step for overlap)
+  step_ms = 5000, -- Process audio every 5 seconds
+  length_ms = 8000, -- 8 second audio buffer (longer context than step for overlap)
   vad_thold = 0.60, -- Voice activity detection threshold (0.0-1.0)
   language = 'en',
 
   -- Streaming parameters (v0.1.1)
   enable_streaming = true, -- Incrementally insert text as it's transcribed
-  poll_interval_ms = 20000, -- Auto-insert every 20 seconds
+  poll_interval_ms = 5000, -- Auto-insert every 5 seconds
   filter_markers = true, -- Remove [BLANK_AUDIO], [MUSIC], (beeping), etc.
   manual_trigger_key = '<Space>', -- Key to manually trigger inference during recording
 

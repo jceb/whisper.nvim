@@ -11,7 +11,7 @@ Press `gW` to toggle recording. Press `<Space>` to process and insert transcript
 3. Press `<Space>` to insert transcription (continues recording)
 4. Press `gW` again to stop recording
 
-Text is also auto-inserted every 20 seconds if you don't manually trigger it.
+Text is also auto-inserted every 5 seconds if you don't manually trigger it.
 
 On first use, the plugin downloads the whisper base.en model (~148 MB).
 
@@ -80,14 +80,14 @@ require('whisper').setup({
 
   -- Whisper parameters
   threads = 4,         -- Auto-detected from available CPU cores (falls back to 4)
-  step_ms = 20000,     -- Process audio every 20 seconds
-  length_ms = 25000,   -- 25 second audio buffer
+  step_ms = 5000,      -- Process audio every 5 seconds
+  length_ms = 8000,    -- 8 second audio buffer
   vad_thold = 0.60,    -- Voice activity detection threshold (0.0-1.0)
   language = 'en',
 
   -- Streaming parameters
   enable_streaming = true,
-  poll_interval_ms = 20000,     -- Auto-insert every 20 seconds
+  poll_interval_ms = 5000,      -- Auto-insert every 5 seconds
   filter_markers = true,        -- Remove [BLANK_AUDIO], [MUSIC], etc.
 
   -- UI settings
@@ -107,7 +107,7 @@ require('whisper').setup({
 - **`modes`**: The Vim modes where `keybind` is registered (default `{ 'n' }`).
   - In **normal (`n`)** mode (or **insert (`i`)** mode if you add `'i'`), pressing `keybind` toggles recording. Note: avoid printable multi-key mappings like `gW` in insert mode to prevent typing delays on `g`.
   - If you add **visual (`v`)** mode to `modes`, pressing `keybind` also toggles recording. With **non-streaming mode** (`enable_streaming = false`), if you are still in visual mode (`v`, `V`, or `<C-v>`) when recording finishes, the plugin replaces the visual selection with the transcribed text without clobbering the unnamed register. With **streaming mode** (`enable_streaming = true`, the default), text is inserted at an extmark placed at the cursor when recording started, so `v` mode simply lets you toggle recording without leaving visual mode.
-- **`manual_trigger_key`** (default `'<Space>'`): Pulls transcribed text into your buffer right away while recording, instead of waiting for the periodic auto-insert timer (`poll_interval_ms`, default 20 s).
+- **`manual_trigger_key`** (default `'<Space>'`): Pulls transcribed text into your buffer right away while recording, instead of waiting for the periodic auto-insert timer (`poll_interval_ms`, default 5 s).
   - **When active:** Only while recording with `enable_streaming = true`. It temporarily registers a **buffer-local** normal-mode (`n`) mapping with `nowait = true` (saving any existing buffer-local mapping and restoring it when recording stops or fails).
   - **What it does:** Immediately checks the transcription temp file for new complete lines and inserts them at the tracked extmark while keeping recording running. If no new text is ready yet (because `whisper-stream` is still processing audio), it keeps polling every 500 ms for up to 15 seconds (and notifies `"No speech detected"` on timeout). Pressing it again while a manual poll is already running is ignored to avoid duplicate poll loops.
   - **Timing note:** It does not force `whisper-stream` to transcribe faster than `step_ms`; it only makes Neovim check for and insert newly flushed output sooner than `poll_interval_ms`.
@@ -116,15 +116,18 @@ require('whisper').setup({
 
 The trigger key responsiveness depends on `step_ms`:
 
-**Battery friendly** (default):
+**Battery friendly**:
 ```lua
 step_ms = 20000,  -- Space may take up to 20s to respond
+length_ms = 25000,
+poll_interval_ms = 20000,
 ```
 
-**Responsive** (recommended for interactive use):
+**Responsive** (default):
 ```lua
 step_ms = 5000,
 length_ms = 8000,
+poll_interval_ms = 5000,
 ```
 
 **Real-time** (higher CPU usage):
