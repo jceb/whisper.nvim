@@ -17,6 +17,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Code review improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 - Security review and additional reliability/performance improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 
+### Security
+- `lua/whisper/model.lua`:
+  - Use `uv.fs_mkstemp` with `0600` permissions for a unique temporary download file in `download_model()` instead of a predictable `dest .. '.tmp'`, and clean it up on spawn failure.
+  - Validate downloaded files via `validate_downloaded_file()`: verify `uv.fs_lstat(path).type == 'file'` (rejecting symlinks/non-regular files) and check file size against `model_info.size` (90% threshold) even when `sha256` is `nil`.
+- `lua/whisper/audio.lua`:
+  - Create recording transcription temp files via `create_secure_temp_file()` using `uv.fs_mkstemp` under `stdpath('cache')` with explicit `0600` permissions (`fs_fchmod`) instead of `vim.fn.tempname()`.
+- `tests/whisper_spec.lua`:
+  - Add tests for `model.validate_downloaded_file` (symlinks and undersized files) and `audio.create_secure_temp_file` (`0600` regular file).
+
 ### Changed
 - `README.md`: Clarify installation steps (binary search paths, `curl` requirement, `:checkhealth whisper`, pre-downloading models), document `debug_log_transcript` and numeric `threads` fallback, list all 7 supported models, note `stdpath('data')` model storage path, and add a Development & Testing section (`just` / headless Neovim).
 - `lua/whisper/audio.lua`:

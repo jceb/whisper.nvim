@@ -312,6 +312,50 @@ test('insert.insert_text respects modifiable', function()
   eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'hello')
 end)
 
+test('model.validate_downloaded_file rejects symlinks and undersized files', function()
+  local uv = vim.uv or vim.loop
+  local target = vim.fn.tempname()
+  local link = vim.fn.tempname()
+  local f = io.open(target, 'wb')
+  f:write('tiny')
+  f:close()
+
+  -- Undersized regular file rejected even when sha256 is nil
+  local ok_small, err_small = model.validate_downloaded_file(target, { size = 1000, sha256 = nil })
+  eq(ok_small, false)
+  assert(err_small and err_small:match('too small'), 'expected too-small error')
+
+  -- Valid size regular file accepted
+  local ok_valid = model.validate_downloaded_file(target, { size = 4, sha256 = nil })
+  eq(ok_valid, true)
+
+  -- Symlink rejected
+  local link_ok = uv.fs_symlink(target, link)
+  if link_ok then
+    local ok_sym, err_sym = model.validate_downloaded_file(link, { size = 4, sha256 = nil })
+    eq(ok_sym, false)
+    assert(err_sym and err_sym:match('regular file'), 'expected non-regular-file error')
+    vim.fn.delete(link)
+  end
+
+  vim.fn.delete(target)
+end)
+
+test('audio.create_secure_temp_file creates a 0600 regular file', function()
+  local uv = vim.uv or vim.loop
+  local path, err = audio.create_secure_temp_file()
+  eq(err, nil)
+  assert(type(path) == 'string' and path ~= '', 'expected temp file path')
+
+  local lstat = uv.fs_lstat(path)
+  assert(lstat ~= nil, 'expected temp file to exist')
+  eq(lstat.type, 'file')
+  -- Check permission bits (0600 == 384)
+  eq(bit.band(lstat.mode, tonumber('777', 8)), tonumber('600', 8))
+
+  vim.fn.delete(path)
+end)
+
 test('audio.insert_streaming_text respects modifiable and preserves extmarks', function()
   local ns = vim.api.nvim_create_namespace('test_whisper_insert')
   local other_ns = vim.api.nvim_create_namespace('test_whisper_other')

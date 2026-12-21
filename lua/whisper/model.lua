@@ -158,6 +158,32 @@ M.is_downloading = function(model_name)
   return next(active_downloads) ~= nil
 end
 
+M.validate_downloaded_file = function(path, model_info)
+  if not path or not model_info then
+    return false, 'Invalid download path or model info'
+  end
+
+  local lstat = uv.fs_lstat(path)
+  if not lstat or lstat.type ~= 'file' then
+    return false, 'Downloaded file is not a regular file'
+  end
+
+  local min_size = math.floor(model_info.size * 0.9)
+  if not lstat.size or lstat.size < min_size then
+    return false,
+      string.format('Downloaded model file is too small (%d bytes, expected at least %d)', lstat.size or 0, min_size)
+  end
+
+  if model_info.sha256 then
+    local checksum_ok, checksum_err = M.verify_sha256(path, model_info.sha256)
+    if not checksum_ok then
+      return false, checksum_err
+    end
+  end
+
+  return true
+end
+
 M.download_model = function(model_name, on_progress, on_complete)
   local model_info = MODELS[model_name]
   if not model_info then
@@ -176,7 +202,15 @@ M.download_model = function(model_name, on_progress, on_complete)
 
   M.ensure_model_dir()
   local dest = M.get_model_path(model_name)
-  local tmp_dest = dest .. '.tmp'
+  local tmp_fd, tmp_dest = uv.fs_mkstemp(dest .. '.XXXXXX')
+  if not tmp_fd or not tmp_dest then
+    if on_complete then
+      on_complete(false, 'Failed to create temporary download file')
+    end
+    return
+  end
+  pcall(uv.fs_fchmod, tmp_fd, tonumber('600', 8))
+  uv.fs_close(tmp_fd)
 
   -- Show initial notification
   if on_progress then
@@ -207,15 +241,13 @@ M.download_model = function(model_name, on_progress, on_complete)
       active_downloads[model_name] = nil
 
       if code == 0 then
-        if model_info.sha256 then
-          local checksum_ok, checksum_err = M.verify_sha256(tmp_dest, model_info.sha256)
-          if not checksum_ok then
-            vim.fn.delete(tmp_dest)
-            if on_complete then
-              on_complete(false, checksum_err)
-            end
-            return
+        local valid_ok, valid_err = M.validate_downloaded_file(tmp_dest, model_info)
+        if not valid_ok then
+          vim.fn.delete(tmp_dest)
+          if on_complete then
+            on_complete(false, valid_err)
           end
+          return
         end
 
         local renamed, rename_err = uv.fs_rename(tmp_dest, dest)
@@ -247,6 +279,7 @@ M.download_model = function(model_name, on_progress, on_complete)
     active_downloads[model_name] = nil
     stdout:close()
     stderr:close()
+    vim.fn.delete(tmp_dest)
     if on_complete then
       on_complete(false, 'Failed to start download process')
     end

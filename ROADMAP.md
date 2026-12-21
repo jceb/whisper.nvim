@@ -65,8 +65,8 @@ Completed tasks are marked as `- [x]` and never deleted.
 - [x] Validate `user_config` option types/ranges (e.g., `poll_interval_ms`, `step_ms`, `length_ms`, `vad_thold`, `threads`, `modes`) in `lua/whisper/config.lua` `setup()`
 
 ### Security
-- [ ] Prevent symlink clobbering on `tmp_dest` in `lua/whisper/model.lua` `download_model()` by using a unique temp file or removing/verifying `tmp_dest` with `fs_lstat` (`type == 'file'`) before renaming, and validate downloaded file size against `model_info.size` even when `sha256` is `nil`
-- [ ] Create recording `temp_file` in `lua/whisper/audio.lua` with owner-only `0600` permissions (e.g., `uv.fs_mkstemp` or `fs_open` + `fs_fchmod`) instead of relying solely on `vim.fn.tempname()`
+- [x] Prevent symlink clobbering on `tmp_dest` in `lua/whisper/model.lua` `download_model()` by using a unique temp file or removing/verifying `tmp_dest` with `fs_lstat` (`type == 'file'`) before renaming, and validate downloaded file size against `model_info.size` even when `sha256` is `nil`
+- [x] Create recording `temp_file` in `lua/whisper/audio.lua` with owner-only `0600` permissions (e.g., `uv.fs_mkstemp` or `fs_open` + `fs_fchmod`) instead of relying solely on `vim.fn.tempname()`
 
 ### Performance
 - [ ] Run SHA-256 checksum computation asynchronously via `uv.spawn` in `lua/whisper/model.lua` `compute_sha256()` so verifying multi-GB models (`large-v1`/`v2`/`v3`) does not block the Neovim UI

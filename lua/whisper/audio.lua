@@ -83,6 +83,25 @@ local function clear_debug_file(config)
   end
 end
 
+-- Create a recording temp file with owner-only 0600 permissions
+M.create_secure_temp_file = function()
+  local base_dir = vim.fn.stdpath('cache')
+  if type(base_dir) ~= 'string' or base_dir == '' then
+    base_dir = '/tmp'
+  else
+    vim.fn.mkdir(base_dir, 'p')
+  end
+
+  local fd, path = uv.fs_mkstemp(base_dir .. '/whisper-transcript-XXXXXX')
+  if not fd or not path then
+    return nil, 'Failed to create secure temporary transcription file'
+  end
+
+  pcall(uv.fs_fchmod, fd, DEBUG_FILE_MODE)
+  uv.fs_close(fd)
+  return path, nil
+end
+
 -- Validate language code to prevent CLI flag injection
 M.is_valid_language = function(language)
   if language == nil or language == '' then
@@ -567,8 +586,13 @@ M.start_recording = function(config)
     end
   end
 
-  -- Create temp file for output
-  local temp_file = vim.fn.tempname()
+  -- Create temp file for output with owner-only 0600 permissions
+  local temp_file, temp_err = M.create_secure_temp_file()
+  if not temp_file then
+    notify(config, temp_err or 'Failed to create temporary transcription file', vim.log.levels.ERROR)
+    debug_log(config, 'Failed to create secure temp file: ' .. tostring(temp_err))
+    return
+  end
   state.set_temp_file(temp_file)
 
   -- Initialize streaming state if enabled (v0.1.1)
