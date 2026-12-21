@@ -46,7 +46,7 @@ M.defaults = {
 
   -- Keybindings
   keybind = 'gW',
-  modes = { 'n', 'i' },
+  modes = { 'n' },
 
   -- Future: LLM settings (v0.2+)
   llm = {
