@@ -122,25 +122,44 @@ M.clear = function()
 
     -- Restore original keymaps if they existed
     if state.original_keymaps then
-      if state.original_keymaps.n then
-        local m = state.original_keymaps.n
-        pcall(vim.keymap.set, 'n', key, m.rhs or m.callback, {
+      local function restore_keymap(mode, m)
+        if not m then
+          return
+        end
+        local rhs = m.callback or (m.rhs and m.rhs ~= '' and m.rhs) or nil
+        if not rhs then
+          return
+        end
+        pcall(vim.keymap.set, mode, key, rhs, {
           buffer = buf,
-          expr = m.expr,
-          silent = m.silent,
+          expr = m.expr == 1,
+          silent = m.silent == 1,
+          remap = m.noremap == 0,
+          nowait = m.nowait == 1,
+          script = m.script == 1,
           desc = m.desc,
         })
       end
-      if state.original_keymaps.i then
-        local m = state.original_keymaps.i
-        pcall(vim.keymap.set, 'i', key, m.rhs or m.callback, {
-          buffer = buf,
-          expr = m.expr,
-          silent = m.silent,
-          desc = m.desc,
-        })
-      end
+
+      restore_keymap('n', state.original_keymaps.n)
+      restore_keymap('i', state.original_keymaps.i)
     end
+  end
+
+  -- Clean up streaming insert extmark if present
+  if
+    state.insert_position
+    and state.insert_position.extmark_id
+    and state.insert_position.ns_id
+    and state.insert_position.buf
+    and vim.api.nvim_buf_is_valid(state.insert_position.buf)
+  then
+    pcall(
+      vim.api.nvim_buf_del_extmark,
+      state.insert_position.buf,
+      state.insert_position.ns_id,
+      state.insert_position.extmark_id
+    )
   end
 
   state.recording = false
@@ -151,9 +170,9 @@ M.clear = function()
   state.insert_position = nil
   state.recording_buffer = nil
   state.processing = false
+  state.model_loaded = false
   state.trigger_key = nil
   state.original_keymaps = nil
-  -- Don't reset model_loaded - keep it across sessions
 end
 
 return M

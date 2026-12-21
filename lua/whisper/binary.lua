@@ -28,9 +28,15 @@ M.find_binary = function(config)
 end
 
 M.validate_binary = function(binary_path)
-  -- Run with --help to verify it works
-  local result = vim.fn.system(binary_path .. ' --help 2>&1')
-  return result:match('usage:') ~= nil or result:match('Usage:') ~= nil
+  if not binary_path or binary_path == '' then
+    return false
+  end
+  -- Run with --help using an argument list to avoid shell quoting/injection issues
+  local ok, result = pcall(vim.fn.system, { binary_path, '--help' })
+  if not ok or type(result) ~= 'string' then
+    return false
+  end
+  return result:match('[Uu]sage:') ~= nil
 end
 
 return M

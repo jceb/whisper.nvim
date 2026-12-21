@@ -1,40 +1,54 @@
 local M = {}
 
+local active_downloads = {}
+
+-- Model repository revision. Pin this to an immutable commit SHA and populate
+-- `sha256` digests on each model entry when updating models.
+local MODEL_REVISION = 'main'
+local MODEL_BASE_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/' .. MODEL_REVISION .. '/'
+
 local MODELS = {
   ['tiny.en'] = {
-    url = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin',
+    url = MODEL_BASE_URL .. 'ggml-tiny.en.bin',
     size = 77 * 1024 * 1024, -- 77 MB
     filename = 'ggml-tiny.en.bin',
+    sha256 = nil,
   },
   ['base.en'] = {
-    url = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin',
+    url = MODEL_BASE_URL .. 'ggml-base.en.bin',
     size = 148 * 1024 * 1024, -- 148 MB
     filename = 'ggml-base.en.bin',
+    sha256 = nil,
   },
   ['small.en'] = {
-    url = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin',
+    url = MODEL_BASE_URL .. 'ggml-small.en.bin',
     size = 488 * 1024 * 1024, -- 488 MB
     filename = 'ggml-small.en.bin',
+    sha256 = nil,
   },
   ['medium.en'] = {
-    url = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium.en.bin',
+    url = MODEL_BASE_URL .. 'ggml-medium.en.bin',
     size = 1500 * 1024 * 1024, -- 1.5 GB
     filename = 'ggml-medium.en.bin',
+    sha256 = nil,
   },
   ['large-v1'] = {
-    url = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v1.bin',
+    url = MODEL_BASE_URL .. 'ggml-large-v1.bin',
     size = 3100 * 1024 * 1024, -- 3.1 GB
     filename = 'ggml-large-v1.bin',
+    sha256 = nil,
   },
   ['large-v2'] = {
-    url = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v2.bin',
+    url = MODEL_BASE_URL .. 'ggml-large-v2.bin',
     size = 3100 * 1024 * 1024, -- 3.1 GB
     filename = 'ggml-large-v2.bin',
+    sha256 = nil,
   },
   ['large-v3'] = {
-    url = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin',
+    url = MODEL_BASE_URL .. 'ggml-large-v3.bin',
     size = 3100 * 1024 * 1024, -- 3.1 GB
     filename = 'ggml-large-v3.bin',
+    sha256 = nil,
   },
 }
 
@@ -50,49 +64,125 @@ M.ensure_model_dir = function()
 end
 
 M.get_model_path = function(model_name)
+  local model_info = MODELS[model_name]
+  if not model_info then
+    return nil, 'Unknown model: ' .. tostring(model_name)
+  end
   local dir = M.get_model_dir()
-  local model_info = MODELS[model_name] or MODELS['base.en']
   return dir .. '/' .. model_info.filename
 end
 
 M.model_exists = function(model_name)
+  local model_info = MODELS[model_name]
+  if not model_info then
+    return false
+  end
   local path = M.get_model_path(model_name)
-  return vim.fn.filereadable(path) == 1
+  if not path or vim.fn.filereadable(path) ~= 1 then
+    return false
+  end
+  local size = vim.fn.getfsize(path)
+  if size <= 0 then
+    return false
+  end
+  -- Allow a small tolerance since listed sizes are approximate MiB values
+  return size >= math.floor(model_info.size * 0.9)
 end
 
 M.get_model_info = function(model_name)
   return MODELS[model_name]
 end
 
+M.compute_sha256 = function(path)
+  if not path or vim.fn.filereadable(path) ~= 1 then
+    return nil, 'File not readable'
+  end
+
+  local cmd
+  if vim.fn.executable('sha256sum') == 1 then
+    cmd = { 'sha256sum', path }
+  elseif vim.fn.executable('shasum') == 1 then
+    cmd = { 'shasum', '-a', '256', path }
+  elseif vim.fn.executable('openssl') == 1 then
+    cmd = { 'openssl', 'dgst', '-sha256', '-r', path }
+  else
+    return nil, 'SHA-256 tool not found (need sha256sum, shasum, or openssl)'
+  end
+
+  local ok, output = pcall(vim.fn.system, cmd)
+  if not ok or vim.v.shell_error ~= 0 or type(output) ~= 'string' then
+    return nil, 'Failed to compute SHA-256 checksum'
+  end
+
+  local hash = output:match('(%x+)')
+  if not hash or #hash ~= 64 then
+    return nil, 'Unexpected SHA-256 output format'
+  end
+
+  return hash:lower()
+end
+
+M.verify_sha256 = function(path, expected_sha256)
+  if not expected_sha256 or expected_sha256 == '' then
+    return true
+  end
+
+  local actual, err = M.compute_sha256(path)
+  if not actual then
+    return false, err
+  end
+
+  if actual ~= expected_sha256:lower() then
+    return false,
+      string.format('SHA-256 checksum mismatch (expected %s, got %s)', expected_sha256:lower(), actual)
+  end
+
+  return true
+end
+
+M.is_downloading = function(model_name)
+  if model_name then
+    return active_downloads[model_name] == true
+  end
+  return next(active_downloads) ~= nil
+end
+
 M.download_model = function(model_name, on_progress, on_complete)
   local model_info = MODELS[model_name]
   if not model_info then
     if on_complete then
-      on_complete(false, 'Unknown model: ' .. model_name)
+      on_complete(false, 'Unknown model: ' .. tostring(model_name))
+    end
+    return
+  end
+
+  if active_downloads[model_name] then
+    if on_complete then
+      on_complete(false, 'Download already in progress for model: ' .. model_name)
     end
     return
   end
 
   M.ensure_model_dir()
   local dest = M.get_model_path(model_name)
-
-  -- Build curl command with progress
-  local cmd = string.format('curl -L -o "%s" "%s" 2>&1', dest, model_info.url)
+  local tmp_dest = dest .. '.tmp'
 
   -- Show initial notification
   if on_progress then
     on_progress(0)
   end
 
-  -- Run async using vim.loop (libuv)
-  local stdout = vim.loop.new_pipe(false)
-  local stderr = vim.loop.new_pipe(false)
+  local uv = vim.uv or vim.loop
+  local stdout = uv.new_pipe(false)
+  local stderr = uv.new_pipe(false)
+
+  active_downloads[model_name] = true
 
   local handle
-  handle = vim.loop.spawn(
-    'sh',
+  handle = uv.spawn(
+    'curl',
     {
-      args = { '-c', cmd },
+      args = { '-fL', '--proto', '=https', '--proto-redir', '=https', '-o', tmp_dest, model_info.url },
       stdio = { nil, stdout, stderr },
     },
     vim.schedule_wrap(function(code, signal)
@@ -101,12 +191,33 @@ M.download_model = function(model_name, on_progress, on_complete)
       stdout:close()
       stderr:close()
       handle:close()
+      active_downloads[model_name] = nil
 
       if code == 0 then
-        if on_complete then
-          on_complete(true, 'Model downloaded successfully')
+        if model_info.sha256 then
+          local checksum_ok, checksum_err = M.verify_sha256(tmp_dest, model_info.sha256)
+          if not checksum_ok then
+            vim.fn.delete(tmp_dest)
+            if on_complete then
+              on_complete(false, checksum_err)
+            end
+            return
+          end
+        end
+
+        local renamed, rename_err = uv.fs_rename(tmp_dest, dest)
+        if renamed then
+          if on_complete then
+            on_complete(true, 'Model downloaded successfully')
+          end
+        else
+          vim.fn.delete(tmp_dest)
+          if on_complete then
+            on_complete(false, 'Failed to finalize downloaded model: ' .. tostring(rename_err))
+          end
         end
       else
+        vim.fn.delete(tmp_dest)
         if on_complete then
           on_complete(false, 'Download failed with code: ' .. code)
         end
@@ -115,6 +226,9 @@ M.download_model = function(model_name, on_progress, on_complete)
   )
 
   if not handle then
+    active_downloads[model_name] = nil
+    stdout:close()
+    stderr:close()
     if on_complete then
       on_complete(false, 'Failed to start download process')
     end

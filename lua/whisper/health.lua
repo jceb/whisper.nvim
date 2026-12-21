@@ -26,8 +26,10 @@ M.check = function()
   end
 
   -- Check model
-  local model_path = model.get_model_path(config.model)
-  if model.model_exists(config.model) then
+  local model_path, model_err = model.get_model_path(config.model)
+  if not model_path then
+    health.error('Invalid model "' .. tostring(config.model) .. '": ' .. (model_err or 'unknown model'))
+  elseif model.model_exists(config.model) then
     health.ok('Model found: ' .. model_path)
   else
     if config.auto_download_model then
@@ -60,8 +62,10 @@ M.check = function()
 
   -- Check Neovim version
   local nvim_version = vim.version()
-  if nvim_version.major == 0 and nvim_version.minor >= 8 then
-    health.ok('Neovim version: ' .. vim.version().major .. '.' .. vim.version().minor)
+  if vim.fn.has('nvim-0.8') == 1 then
+    health.ok(
+      'Neovim version: ' .. nvim_version.major .. '.' .. nvim_version.minor .. '.' .. nvim_version.patch
+    )
   else
     health.error('Neovim >= 0.8.0 required')
   end

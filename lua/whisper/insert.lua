@@ -15,13 +15,14 @@ M.insert_text = function(text)
     vim.api.nvim_set_current_line(new_line)
     vim.api.nvim_win_set_cursor(0, { row, col + #text })
   elseif mode == 'n' then
-    -- Normal mode: paste after cursor
-    vim.fn.setreg('a', text)
-    vim.cmd('normal! "ap')
+    -- Normal mode: paste after cursor without clobbering registers
+    local lines = vim.split(text, '\n', { plain = true })
+    vim.api.nvim_put(lines, 'c', true, true)
   elseif mode == 'v' or mode == 'V' or mode == '\22' then -- \22 is visual block mode
     -- Visual mode: replace selection
     vim.cmd('normal! c')
-    vim.api.nvim_put({ text }, 'c', true, true)
+    local lines = vim.split(text, '\n', { plain = true })
+    vim.api.nvim_put(lines, 'c', true, true)
   end
 end
 

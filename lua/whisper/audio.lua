@@ -5,6 +5,53 @@ local binary = require('whisper.binary')
 local model = require('whisper.model')
 local insert = require('whisper.insert')
 
+local uv = vim.uv or vim.loop
+local insert_pos_ns = vim.api.nvim_create_namespace('whisper_insert_pos')
+local DEBUG_FILE_MODE = tonumber('600', 8)
+
+-- Safely write to debug_file, refusing symlinks and enforcing 0600 permissions
+local function write_debug_file(path, content, truncate)
+  if not path or path == '' then
+    return false
+  end
+
+  local lstat = uv.fs_lstat(path)
+  if lstat and lstat.type ~= 'file' then
+    -- Refuse symlinks, FIFOs, directories, devices, etc.
+    return false
+  end
+
+  local flags = truncate and 'w' or 'a'
+  local open_flags = flags
+  if uv.constants and uv.constants.O_NOFOLLOW and bit then
+    local base = truncate and bit.bor(uv.constants.O_WRONLY, uv.constants.O_CREAT, uv.constants.O_TRUNC)
+      or bit.bor(uv.constants.O_WRONLY, uv.constants.O_CREAT, uv.constants.O_APPEND)
+    open_flags = bit.bor(base, uv.constants.O_NOFOLLOW)
+  end
+
+  local fd = uv.fs_open(path, open_flags, DEBUG_FILE_MODE)
+  if not fd then
+    return false
+  end
+
+  -- Enforce owner-only permissions even if the file already existed
+  pcall(uv.fs_fchmod, fd, DEBUG_FILE_MODE)
+  uv.fs_write(fd, content, -1)
+  uv.fs_close(fd)
+  return true
+end
+
+-- Helper to avoid logging raw transcribed text unless explicitly opted in
+local function format_transcript_for_log(config, text)
+  if not text then
+    return 'nil'
+  end
+  if config and config.debug_log_transcript then
+    return '"' .. text .. '"'
+  end
+  return string.format('<redacted, %d bytes>', #text)
+end
+
 -- Debug logging helper
 local function debug_log(config, message)
   if config and config.debug then
@@ -13,11 +60,7 @@ local function debug_log(config, message)
 
     -- Write to debug file only (no notifications)
     if config.debug_file then
-      local file = io.open(config.debug_file, 'a')
-      if file then
-        file:write(log_message .. '\n')
-        file:close()
-      end
+      write_debug_file(config.debug_file, log_message .. '\n', false)
     end
   end
 end
@@ -25,12 +68,20 @@ end
 -- Clear debug file at start of recording session
 local function clear_debug_file(config)
   if config and config.debug and config.debug_file then
-    local file = io.open(config.debug_file, 'w')
-    if file then
-      file:write(string.format('=== whisper.nvim debug session started at %s ===\n', os.date('%Y-%m-%d %H:%M:%S')))
-      file:close()
-    end
+    write_debug_file(
+      config.debug_file,
+      string.format('=== whisper.nvim debug session started at %s ===\n', os.date('%Y-%m-%d %H:%M:%S')),
+      true
+    )
   end
+end
+
+-- Validate language code to prevent CLI flag injection
+M.is_valid_language = function(language)
+  if language == nil or language == '' then
+    return true
+  end
+  return type(language) == 'string' and language:match('^[a-zA-Z][a-zA-Z%-]*$') ~= nil
 end
 
 M.toggle_recording = function(config)
@@ -70,7 +121,7 @@ end
 -- Incremental text insertion (v0.1.1)
 M.insert_streaming_text = function(text)
   local config = require('whisper.config').get()
-  debug_log(config, '>>> insert_streaming_text called with: "' .. (text or 'nil') .. '"')
+  debug_log(config, '>>> insert_streaming_text called with: ' .. format_transcript_for_log(config, text))
 
   if not text or text == '' then
     debug_log(config, 'Text is empty, skipping insertion')
@@ -80,7 +131,7 @@ M.insert_streaming_text = function(text)
   -- Add space prefix if not first insertion
   if state.get_last_read_line() > 0 then
     text = ' ' .. text
-    debug_log(config, 'Added space prefix: "' .. text .. '"')
+    debug_log(config, 'Added space prefix: ' .. format_transcript_for_log(config, text))
   end
 
   local insert_pos = state.get_insert_position()
@@ -91,10 +142,6 @@ M.insert_streaming_text = function(text)
   end
 
   local buf = insert_pos.buf
-  local row = insert_pos.row
-  local col = insert_pos.col
-  debug_log(config, string.format('Insert position: buf=%d, row=%d, col=%d', buf, row, col))
-
   -- Validate buffer still exists
   local ok, valid = pcall(vim.api.nvim_buf_is_valid, buf)
   if not ok or not valid then
@@ -102,6 +149,23 @@ M.insert_streaming_text = function(text)
     insert.insert_text(text)
     return
   end
+
+  local row, col
+  if insert_pos.extmark_id and insert_pos.ns_id then
+    local mark_ok, mark_pos =
+      pcall(vim.api.nvim_buf_get_extmark_by_id, buf, insert_pos.ns_id, insert_pos.extmark_id, {})
+    if not mark_ok or not mark_pos or #mark_pos < 2 then
+      debug_log(config, 'Extmark unavailable, using fallback insert.insert_text')
+      insert.insert_text(text)
+      return
+    end
+    row = mark_pos[1] + 1 -- Convert 0-indexed extmark row to 1-indexed
+    col = mark_pos[2]
+  else
+    row = insert_pos.row
+    col = insert_pos.col
+  end
+  debug_log(config, string.format('Insert position: buf=%d, row=%d, col=%d', buf, row, col))
 
   -- Get current line
   local line
@@ -111,20 +175,32 @@ M.insert_streaming_text = function(text)
     return
   end
 
-  debug_log(config, 'Current line: "' .. line[1] .. '"')
+  debug_log(config, 'Current line length: ' .. #line[1])
 
   -- Insert text at position
   local new_line = line[1]:sub(1, col) .. text .. line[1]:sub(col + 1)
-  debug_log(config, 'New line: "' .. new_line .. '"')
-  pcall(vim.api.nvim_buf_set_lines, buf, row - 1, row, false, { new_line })
+  debug_log(config, 'Line updated (' .. #new_line .. ' bytes)')
+  local set_ok = pcall(vim.api.nvim_buf_set_lines, buf, row - 1, row, false, { new_line })
+  if not set_ok then
+    debug_log(config, 'Failed to set buffer line')
+    return
+  end
 
   -- Update insert position
-  state.set_insert_position({
-    buf = buf,
-    row = row,
-    col = col + #text,
-  })
-  debug_log(config, 'Updated insert position to col=' .. (col + #text))
+  local new_col = col + #text
+  if insert_pos.extmark_id and insert_pos.ns_id then
+    pcall(vim.api.nvim_buf_set_extmark, buf, insert_pos.ns_id, row - 1, new_col, {
+      id = insert_pos.extmark_id,
+      right_gravity = true,
+    })
+  else
+    state.set_insert_position({
+      buf = buf,
+      row = row,
+      col = new_col,
+    })
+  end
+  debug_log(config, 'Updated insert position to col=' .. new_col)
   debug_log(config, '<<< insert_streaming_text complete')
 end
 
@@ -167,11 +243,11 @@ M.poll_transcription_file = function(config)
 
   -- Collect new lines (1-indexed)
   for i = last_read + 1, #lines do
-    debug_log(config, 'Line ' .. i .. ': ' .. lines[i])
+    debug_log(config, 'Line ' .. i .. ': ' .. format_transcript_for_log(config, lines[i]))
     if config.filter_markers then
       local should_insert, filtered = M.should_insert_line(lines[i])
       if should_insert then
-        debug_log(config, 'After filter: ' .. filtered)
+        debug_log(config, 'After filter: ' .. format_transcript_for_log(config, filtered))
         table.insert(new_lines, filtered)
       else
         debug_log(config, 'Filtered out (empty after filter)')
@@ -190,7 +266,7 @@ M.poll_transcription_file = function(config)
   -- Insert new text if any
   if #new_lines > 0 then
     local text = table.concat(new_lines, ' ')
-    debug_log(config, 'Inserting text: "' .. text .. '"')
+    debug_log(config, 'Inserting text: ' .. format_transcript_for_log(config, text))
     M.insert_streaming_text(text)
   else
     debug_log(config, 'No new text to insert')
@@ -308,10 +384,19 @@ M.start_recording = function(config)
   end
   debug_log(config, 'Binary path: ' .. binary_path)
 
-  local model_path = model.get_model_path(config.model)
+  local model_path, model_err = model.get_model_path(config.model)
+  if not model_path then
+    vim.notify(model_err or ('Unknown model: ' .. tostring(config.model)), vim.log.levels.ERROR)
+    return
+  end
+
   if not model.model_exists(config.model) then
     if config.auto_download_model then
       local model_info = model.get_model_info(config.model)
+      if not model_info then
+        vim.notify('Unknown model: ' .. tostring(config.model), vim.log.levels.ERROR)
+        return
+      end
       local size_mb = math.floor(model_info.size / 1024 / 1024)
       vim.notify(
         string.format('Downloading %s model (%d MB)...', config.model, size_mb),
@@ -328,7 +413,7 @@ M.start_recording = function(config)
       end)
       return
     else
-      vim.notify('Model not found. Run :SpeakToDownloadModel to download.', vim.log.levels.ERROR)
+      vim.notify('Model not found. Run :WhisperDownloadModel to download.', vim.log.levels.ERROR)
       return
     end
   end
@@ -346,10 +431,14 @@ M.start_recording = function(config)
 
     debug_log(config, string.format('Initial cursor position: row=%d, col=%d', cursor[1], cursor[2]))
 
+    local extmark_id = vim.api.nvim_buf_set_extmark(buf, insert_pos_ns, cursor[1] - 1, cursor[2], {
+      right_gravity = true,
+    })
+
     state.set_insert_position({
       buf = buf,
-      row = cursor[1],
-      col = cursor[2],
+      ns_id = insert_pos_ns,
+      extmark_id = extmark_id,
     })
 
     state.set_last_read_line(0)
@@ -378,7 +467,7 @@ M.start_recording = function(config)
     -- Set our keymaps
     vim.keymap.set('n', trigger_key, M.manual_trigger_insertion, { buffer = buf, desc = trigger_desc })
     vim.keymap.set('i', trigger_key, function()
-      M.manual_trigger_insertion()
+      vim.schedule(M.manual_trigger_insertion)
       return trigger_key -- Still insert the original key in insert mode
     end, { buffer = buf, expr = true, desc = trigger_desc })
     debug_log(config, trigger_key .. ' keybind configured')
@@ -386,21 +475,37 @@ M.start_recording = function(config)
     debug_log(config, 'Streaming disabled')
   end
 
-  -- Build command (v0.1.1: added vad_thold)
-  local cmd = string.format(
-    '%s -m "%s" -t %d --step %d --length %d --vad-thold %.2f -f "%s"',
+  -- Build command as argument list to avoid shell quoting/injection issues
+  local cmd = {
     binary_path,
+    '-m',
     model_path,
-    config.threads or 4,
-    config.step_ms or 15000,
-    config.length_ms or 30000,
-    config.vad_thold or 0.60,
-    temp_file
-  )
+    '-t',
+    tostring(config.threads or 4),
+    '--step',
+    tostring(config.step_ms or 15000),
+    '--length',
+    tostring(config.length_ms or 30000),
+    '--vad-thold',
+    string.format('%.2f', config.vad_thold or 0.60),
+    '-f',
+    temp_file,
+  }
 
-  -- Add language if specified
-  if config.language then
-    cmd = cmd .. ' -l ' .. config.language
+  -- Add language if specified (validated to prevent CLI flag injection)
+  if config.language and config.language ~= '' then
+    if not M.is_valid_language(config.language) then
+      vim.notify(
+        'Invalid language value: ' .. tostring(config.language) .. ' (expected letters/hyphens only)',
+        vim.log.levels.ERROR
+      )
+      debug_log(config, 'Rejected invalid language value')
+      vim.fn.delete(temp_file)
+      state.clear()
+      return
+    end
+    table.insert(cmd, '-l')
+    table.insert(cmd, config.language)
   end
 
   -- Show loading message if model not loaded yet
@@ -409,7 +514,7 @@ M.start_recording = function(config)
   end
 
   -- Start process using jobstart (non-blocking)
-  debug_log(config, 'Starting whisper-stream job with command: ' .. cmd)
+  debug_log(config, 'Starting whisper-stream job with command: ' .. table.concat(cmd, ' '))
   local job_id = vim.fn.jobstart(cmd, {
     on_stderr = function(_, data)
       if data then
@@ -441,6 +546,7 @@ M.start_recording = function(config)
           M.on_recording_complete(temp_file, config)
         else
           vim.notify('Recording failed with exit code: ' .. exit_code, vim.log.levels.ERROR)
+          vim.fn.delete(temp_file)
         end
         state.clear()
       end)
@@ -450,6 +556,8 @@ M.start_recording = function(config)
   if job_id <= 0 then
     vim.notify('Failed to start recording', vim.log.levels.ERROR)
     debug_log(config, 'Failed to start job, job_id=' .. job_id)
+    vim.fn.delete(temp_file)
+    state.clear()
     return
   end
 
@@ -496,8 +604,18 @@ end
 M.on_recording_complete = function(temp_file, config)
   -- For non-streaming mode, use old behavior (v0.1.1)
   if not config.enable_streaming then
-    local lines = vim.fn.readfile(temp_file)
-    if #lines == 0 then
+    if not temp_file or vim.fn.filereadable(temp_file) ~= 1 then
+      if config.notifications then
+        vim.notify('No transcription result', vim.log.levels.WARN)
+      end
+      if temp_file then
+        vim.fn.delete(temp_file)
+      end
+      return
+    end
+
+    local ok, lines = pcall(vim.fn.readfile, temp_file)
+    if not ok or not lines or #lines == 0 then
       if config.notifications then
         vim.notify('No transcription result', vim.log.levels.WARN)
       end
