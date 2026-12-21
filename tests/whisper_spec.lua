@@ -427,6 +427,7 @@ test('plugin/whisper.vim auto-configures defaults, keymaps, and commands', funct
 
   assert(config.config ~= nil, 'config should be initialized by plugin/whisper.vim')
   eq(config.config.keybind, '<C-g>')
+  eq(config.config.modes, { 'n', 'i' })
   eq(config.config.model, 'base.en')
   assert(vim.fn.exists(':WhisperToggle') == 2, ':WhisperToggle command should exist')
   assert(vim.fn.exists(':WhisperDownloadModel') == 2, ':WhisperDownloadModel command should exist')

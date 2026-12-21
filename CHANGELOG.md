@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Add tests for `model.validate_downloaded_file` (symlinks and undersized files) and `audio.create_secure_temp_file` (`0600` regular file).
 
 ### Changed
+- `lua/whisper/config.lua`, `README.md`, `tests/whisper_spec.lua`: Remove `'v'` from the default `modes` list (now `{ 'n', 'i' }`).
 - `README.md`: Clarify `binary_path` (`whisper-stream`), `keybind` (toggle recording), `manual_trigger_key` (buffer-local streaming poll trigger), and `modes` (including how `v` mode behaves in streaming vs. non-streaming mode).
 - `lua/whisper/init.lua`: Track and remove previously registered keymaps when `setup()` is called again so user overrides cleanly replace defaults.
 - `README.md`: Update plugin repository reference to `jceb/whisper.nvim`.
