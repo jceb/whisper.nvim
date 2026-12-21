@@ -426,16 +426,16 @@ test('plugin/whisper.vim auto-configures defaults, keymaps, and commands', funct
   vim.cmd('source plugin/whisper.vim')
 
   assert(config.config ~= nil, 'config should be initialized by plugin/whisper.vim')
-  eq(config.config.keybind, '<C-g>')
+  eq(config.config.keybind, 'gW')
   eq(config.config.modes, { 'n', 'i' })
   eq(config.config.model, 'base.en')
   assert(vim.fn.exists(':WhisperToggle') == 2, ':WhisperToggle command should exist')
   assert(vim.fn.exists(':WhisperDownloadModel') == 2, ':WhisperDownloadModel command should exist')
-  assert(vim.fn.maparg('<C-g>', 'n') ~= '', 'default <C-g> normal-mode mapping should be set')
+  assert(vim.fn.maparg('gW', 'n') ~= '', 'default gW normal-mode mapping should be set')
 
   -- Calling setup() again should replace previous keymaps
   whisper.setup({ keybind = '<F9>', modes = { 'n' } })
-  eq(vim.fn.maparg('<C-g>', 'n'), '', 'previous <C-g> mapping should be removed')
+  eq(vim.fn.maparg('gW', 'n'), '', 'previous gW mapping should be removed')
   assert(vim.fn.maparg('<F9>', 'n') ~= '', 'new <F9> mapping should be set')
 
   -- Sourcing plugin/whisper.vim after explicit setup() should not overwrite user config

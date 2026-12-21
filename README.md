@@ -2,14 +2,14 @@
 
 Speech-to-text for Neovim using whisper.cpp.
 
-Press `<C-g>` to toggle recording. Press `<Space>` to process and insert transcription at your cursor.
+Press `gW` to toggle recording. Press `<Space>` to process and insert transcription at your cursor.
 
 ## Usage
 
-1. Press `<C-g>` to start recording
+1. Press `gW` to start recording
 2. Speak into your microphone
 3. Press `<Space>` to insert transcription (continues recording)
-4. Press `<C-g>` again to stop recording
+4. Press `gW` again to stop recording
 
 Text is also auto-inserted every 20 seconds if you don't manually trigger it.
 
@@ -34,7 +34,7 @@ brew install whisper-cpp
 
 ### 2. Install plugin
 
-The plugin auto-configures itself with default settings, keybindings (`<C-g>` in `n`, `i`), and commands on startup.
+The plugin auto-configures itself with default settings, keybindings (`gW` in `n`, `i`), and commands on startup.
 
 #### lazy.nvim
 
@@ -74,7 +74,7 @@ require('whisper').setup({
   auto_download_model = true,
 
   -- Keybindings
-  keybind = '<C-g>',              -- Mapping that toggles recording (same as :WhisperToggle)
+  keybind = 'gW',                 -- Mapping that toggles recording (same as :WhisperToggle)
   manual_trigger_key = '<Space>', -- Buffer-local trigger while streaming to flush text now
   modes = {'n', 'i'},             -- Modes where `keybind` is mapped
 

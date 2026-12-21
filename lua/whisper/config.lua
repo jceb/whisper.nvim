@@ -45,7 +45,7 @@ M.defaults = {
   debug_file = vim.fn.stdpath('cache') .. '/whisper-debug.log', -- Debug log file path
 
   -- Keybindings
-  keybind = '<C-g>',
+  keybind = 'gW',
   modes = { 'n', 'i' },
 
   -- Future: LLM settings (v0.2+)
