@@ -19,14 +19,18 @@ On first use, the plugin downloads the whisper base.en model (~148 MB).
 
 ### 1. Install whisper.cpp
 
+You need the `whisper-stream` binary available in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, or anywhere on your `$PATH` (or configured via `binary_path`).
+
 ```bash
-# macOS
+# macOS (Homebrew)
 brew install whisper-cpp
 
 # Linux
-# Use your distribution's package manager or build from source
+# Install whisper.cpp from your distribution's package manager or build from source:
 # https://github.com/ggerganov/whisper.cpp
 ```
+
+`curl` is also required if you want automatic model downloads (`auto_download_model = true`).
 
 ### 2. Install plugin with lazy.nvim
 
@@ -41,10 +45,16 @@ brew install whisper-cpp
     })
   end,
   keys = {
-    { '<C-g>', mode = {'n', 'i', 'v'}, desc = 'Toggle speech-to-text' }
+    { '<C-g>', mode = { 'n', 'i', 'v' }, desc = 'Toggle speech-to-text' },
   },
 }
 ```
+
+### 3. Verify setup
+
+Run `:checkhealth whisper` in Neovim to confirm `whisper-stream`, the model directory, and your Neovim version are ready.
+
+On first use, the plugin automatically downloads the configured model (default `base.en`, ~148 MB). You can also pre-download a model with `:WhisperDownloadModel base.en`.
 
 ## Configuration
 
@@ -65,7 +75,7 @@ require('whisper').setup({
   modes = {'n', 'i', 'v'},
 
   -- Whisper parameters
-  threads = nil,       -- Auto-detected from available CPU cores
+  threads = 4,         -- Auto-detected from available CPU cores (falls back to 4)
   step_ms = 20000,     -- Process audio every 20 seconds
   length_ms = 25000,   -- 25 second audio buffer
   vad_thold = 0.60,    -- Voice activity detection threshold (0.0-1.0)
@@ -82,6 +92,7 @@ require('whisper').setup({
   -- Debug settings
   debug = false,
   debug_file = vim.fn.stdpath('cache') .. '/whisper-debug.log',
+  debug_log_transcript = false, -- Transcribed text is redacted unless true
 })
 ```
 
@@ -147,15 +158,34 @@ Run `:checkhealth whisper` to verify setup.
 
 - **tiny.en** (77 MB) - Fastest
 - **base.en** (148 MB) - Default, good balance
-- **small.en** (488 MB) - Most accurate
+- **small.en** (488 MB) - Higher accuracy
+- **medium.en** (1.5 GB) - High accuracy, slower
+- **large-v1** (3.1 GB) - Very high accuracy
+- **large-v2** (3.1 GB) - Very high accuracy
+- **large-v3** (3.1 GB) - Highest accuracy, slowest
 
-Models stored in: `~/.local/share/nvim/whisper/models/`
+Models are stored in `vim.fn.stdpath('data') .. '/whisper/models'` (typically `~/.local/share/nvim/whisper/models/` on Linux/macOS).
 
 ## Requirements
 
 - Neovim >= 0.8.0
 - whisper-cpp (`whisper-stream`)
+- `curl` (for automatic model downloads)
 - Working microphone
+
+## Development & Testing
+
+Run the headless Neovim test suite with `just` (see `Justfile`):
+
+```bash
+just        # or: just test
+```
+
+Or run Neovim directly:
+
+```bash
+nvim --headless -u NONE -c "luafile tests/whisper_spec.lua" -c "qa!"
+```
 
 ## License
 

@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Security review and additional reliability/performance improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 
 ### Changed
+- `README.md`: Clarify installation steps (binary search paths, `curl` requirement, `:checkhealth whisper`, pre-downloading models), document `debug_log_transcript` and numeric `threads` fallback, list all 7 supported models, note `stdpath('data')` model storage path, and add a Development & Testing section (`just` / headless Neovim).
 - `lua/whisper/audio.lua`:
   - Fix buffer-local keymap preservation by checking `existing.buffer == 1` via `vim.api.nvim_buf_call(buf, ...)` instead of comparing against the buffer handle `buf`.
   - Hold back incomplete trailing lines without `\n` in `read_new_lines_incremental()` during active polling and flush partial trailing lines on final poll (`stop_polling()` and `on_recording_complete()`).
