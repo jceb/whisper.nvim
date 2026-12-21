@@ -416,6 +416,38 @@ test('audio.manual_trigger_insertion guards against duplicate poll loops', funct
   state.clear()
 end)
 
+-- Auto-configuration via plugin/whisper.vim and keymap replacement on setup()
+test('plugin/whisper.vim auto-configures defaults, keymaps, and commands', function()
+  local saved_config = config.config
+  local saved_loaded = vim.g.loaded_whisper_nvim
+
+  config.config = nil
+  vim.g.loaded_whisper_nvim = nil
+  vim.cmd('source plugin/whisper.vim')
+
+  assert(config.config ~= nil, 'config should be initialized by plugin/whisper.vim')
+  eq(config.config.keybind, '<C-g>')
+  eq(config.config.model, 'base.en')
+  assert(vim.fn.exists(':WhisperToggle') == 2, ':WhisperToggle command should exist')
+  assert(vim.fn.exists(':WhisperDownloadModel') == 2, ':WhisperDownloadModel command should exist')
+  assert(vim.fn.maparg('<C-g>', 'n') ~= '', 'default <C-g> normal-mode mapping should be set')
+
+  -- Calling setup() again should replace previous keymaps
+  whisper.setup({ keybind = '<F9>', modes = { 'n' } })
+  eq(vim.fn.maparg('<C-g>', 'n'), '', 'previous <C-g> mapping should be removed')
+  assert(vim.fn.maparg('<F9>', 'n') ~= '', 'new <F9> mapping should be set')
+
+  -- Sourcing plugin/whisper.vim after explicit setup() should not overwrite user config
+  vim.g.loaded_whisper_nvim = nil
+  vim.cmd('source plugin/whisper.vim')
+  eq(config.config.keybind, '<F9>', 'plugin/whisper.vim must not overwrite existing setup() config')
+
+  -- Cleanup
+  pcall(vim.keymap.del, 'n', '<F9>')
+  config.config = saved_config
+  vim.g.loaded_whisper_nvim = saved_loaded
+end)
+
 print(string.format('Tests finished: %d passed, %d failed', passed, failed))
 if failed > 0 then
   vim.cmd('cquit 1')

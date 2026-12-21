@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `plugin/whisper.vim`: Auto-configure the plugin with defaults, keybindings, and user commands on load unless `require('whisper').setup()` was already called.
+- `README.md`: Add `vim.pack` installation instructions and simplify the `lazy.nvim` example (no explicit `config` or `keys` required).
+- `tests/whisper_spec.lua`: Add tests covering auto-configuration via `plugin/whisper.vim`, preserving explicit `setup()` config, and replacing keymaps on subsequent `setup()` calls.
 - `Justfile`: Add `test` (and default) recipe to run `tests/whisper_spec.lua` in headless Neovim.
 - Follow-up code quality, security, and performance review tasks added to `ROADMAP.md` (no source code changes made yet).
 - `tests/whisper_spec.lua`: Add headless Neovim unit tests covering `filter_text`, `should_insert_line`, `is_valid_language`, `config.defaults`/`config.setup`, `model` helpers, `notifications` suppression, incremental polling, `modifiable`/extmark-preserving streaming insertion, and duplicate trigger loop guarding.
@@ -27,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Add tests for `model.validate_downloaded_file` (symlinks and undersized files) and `audio.create_secure_temp_file` (`0600` regular file).
 
 ### Changed
+- `lua/whisper/init.lua`: Track and remove previously registered keymaps when `setup()` is called again so user overrides cleanly replace defaults.
 - `README.md`: Update plugin repository reference to `jceb/whisper.nvim`.
 - `LICENSE-MIT`, `LICENSE-APACHE`: Add `Jan Christoph Ebersbach` to copyright holders.
 - `README.md`: Clarify installation steps (binary search paths, `curl` requirement, `:checkhealth whisper`, pre-downloading models), document `debug_log_transcript` and numeric `threads` fallback, list all 7 supported models, note `stdpath('data')` model storage path, and add a Development & Testing section (`just` / headless Neovim).

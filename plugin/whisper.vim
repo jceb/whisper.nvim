@@ -7,5 +7,9 @@ if exists('g:loaded_whisper_nvim')
 endif
 let g:loaded_whisper_nvim = 1
 
-" Plugin is loaded via Lua
-" Users should call require('whisper').setup() in their config
+" Auto-configure with defaults unless the user already called require('whisper').setup()
+lua << EOF
+if require('whisper.config').config == nil then
+  require('whisper').setup()
+end
+EOF

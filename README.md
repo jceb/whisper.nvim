@@ -32,23 +32,27 @@ brew install whisper-cpp
 
 `curl` is also required if you want automatic model downloads (`auto_download_model = true`).
 
-### 2. Install plugin with lazy.nvim
+### 2. Install plugin
+
+The plugin auto-configures itself with default settings, keybindings (`<C-g>` in `n`, `i`, `v`), and commands on startup.
+
+#### lazy.nvim
 
 ```lua
 {
   'jceb/whisper.nvim',
-  config = function()
-    require('whisper').setup({
-      model = 'base.en',
-      keybind = '<C-g>',
-      manual_trigger_key = '<Space>',
-    })
-  end,
-  keys = {
-    { '<C-g>', mode = { 'n', 'i', 'v' }, desc = 'Toggle speech-to-text' },
-  },
 }
 ```
+
+#### vim.pack (Neovim >= 0.12)
+
+```lua
+vim.pack.add({
+  'https://github.com/jceb/whisper.nvim',
+})
+```
+
+To customize options, call `require('whisper').setup({ ... })` (see [Configuration](#configuration) below). Re-calling `setup()` automatically replaces the default keybindings and commands.
 
 ### 3. Verify setup
 

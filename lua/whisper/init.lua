@@ -1,5 +1,14 @@
 local M = {}
 
+local registered_keymaps = {}
+
+local function clear_registered_keymaps()
+  for _, km in ipairs(registered_keymaps) do
+    pcall(vim.keymap.del, km.mode, km.lhs)
+  end
+  registered_keymaps = {}
+end
+
 local function notify(config, message, level)
   if config and config.notifications then
     vim.notify(message, level)
@@ -9,11 +18,13 @@ end
 M.setup = function(user_config)
   local config = require('whisper.config').setup(user_config)
 
-  -- Set up keybindings
+  -- Replace any previously registered keybindings
+  clear_registered_keymaps()
   for _, mode in ipairs(config.modes) do
     vim.keymap.set(mode, config.keybind, function()
       require('whisper.audio').toggle_recording(config)
     end, { desc = 'Toggle speech-to-text recording' })
+    table.insert(registered_keymaps, { mode = mode, lhs = config.keybind })
   end
 
   -- Register user commands
