@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `lua/whisper/state.lua`, `lua/whisper/init.lua`: Expose `require('whisper').status()` (`'idle'`, `'loading'`, `'recording'`, `'processing'`) and `require('whisper').is_recording()`, emit `User WhisperStatusChanged` autocmd on transitions, and set/restore the buffer-local `'busy'` option on Neovim versions that support it.
+- `README.md`: Document the statusline API, `WhisperStatusChanged` autocmd, and automatic buffer `'busy'` option handling.
+- `tests/whisper_spec.lua`: Add tests for `status()`, `is_recording()`, `WhisperStatusChanged`, and `'busy'` option save/restore.
 - `plugin/whisper.vim`: Auto-configure the plugin with defaults, keybindings, and user commands on load unless `require('whisper').setup()` was already called.
 - `README.md`: Add `vim.pack` installation instructions and simplify the `lazy.nvim` example (no explicit `config` or `keys` required).
 - `tests/whisper_spec.lua`: Add tests covering auto-configuration via `plugin/whisper.vim`, preserving explicit `setup()` config, and replacing keymaps on subsequent `setup()` calls.

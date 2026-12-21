@@ -134,7 +134,16 @@ step_ms = 3000,
 length_ms = 5000,
 ```
 
-## Lualine Integration
+## Statusline Integration
+
+For any statusline plugin (or a custom Neovim `statusline`), use:
+
+- `require('whisper').status()` — returns `'idle'`, `'loading'`, `'recording'`, or `'processing'`.
+- `require('whisper').is_recording()` — returns `true` while recording is active.
+- `User WhisperStatusChanged` autocmd — fired whenever the status changes (with `ev.data.status`).
+- On Neovim versions that support the buffer-local `'busy'` option, the recording buffer's `'busy'` flag is automatically set to `1` while active and restored when finished.
+
+### Lualine
 
 ```lua
 require('lualine').setup({

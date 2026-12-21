@@ -508,6 +508,55 @@ test('binary.validate_binary returns false for missing or invalid binary', funct
   eq(binary.validate_binary('/nonexistent/whisper-stream-binary'), false)
 end)
 
+-- Status API, WhisperStatusChanged autocmd, and buffer 'busy' option
+test('status API emits WhisperStatusChanged and manages buffer busy option', function()
+  local buf = vim.api.nvim_create_buf(true, false)
+  local has_busy = vim.fn.exists('&busy') == 1
+  if has_busy then
+    vim.api.nvim_set_option_value('busy', 0, { buf = buf })
+  end
+
+  local events = {}
+  local aug = vim.api.nvim_create_augroup('WhisperStatusTest', { clear = true })
+  vim.api.nvim_create_autocmd('User', {
+    group = aug,
+    pattern = 'WhisperStatusChanged',
+    callback = function(ev)
+      table.insert(events, ev.data and ev.data.status or nil)
+    end,
+  })
+
+  state.clear()
+  eq(whisper.status(), 'idle')
+  eq(whisper.is_recording(), false)
+
+  state.set_recording_buffer(buf)
+  state.set_recording(true)
+  eq(whisper.status(), 'loading')
+  eq(whisper.is_recording(), true)
+  if has_busy then
+    eq(vim.api.nvim_get_option_value('busy', { buf = buf }), 1)
+  end
+
+  state.set_model_loaded(true)
+  eq(whisper.status(), 'recording')
+
+  state.set_processing(true)
+  eq(whisper.status(), 'processing')
+
+  state.clear()
+  eq(whisper.status(), 'idle')
+  eq(whisper.is_recording(), false)
+  if has_busy then
+    eq(vim.api.nvim_get_option_value('busy', { buf = buf }), 0)
+  end
+
+  eq(events, { 'loading', 'recording', 'processing', 'idle' })
+
+  vim.api.nvim_del_augroup_by_id(aug)
+  vim.api.nvim_buf_delete(buf, { force = true })
+end)
+
 print(string.format('Tests finished: %d passed, %d failed', passed, failed))
 if failed > 0 then
   vim.cmd('cquit 1')

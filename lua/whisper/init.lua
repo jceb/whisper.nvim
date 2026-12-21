@@ -86,18 +86,25 @@ M.download_model = function(model_name)
   end)
 end
 
+-- Status API for statusline plugins
+M.status = function()
+  return require('whisper.state').get_status()
+end
+
+M.is_recording = function()
+  return require('whisper.state').is_recording()
+end
+
 -- Lualine component
 M.lualine_component = function()
-  local state = require('whisper.state')
+  local status = M.status()
 
-  if state.is_processing() then
+  if status == 'processing' then
     return '🎤 Processing...'
-  elseif state.is_recording() then
-    if state.is_model_loaded() then
-      return '🎤 Recording'
-    else
-      return '🎤 Loading...'
-    end
+  elseif status == 'recording' then
+    return '🎤 Recording'
+  elseif status == 'loading' then
+    return '🎤 Loading...'
   else
     return ''
   end
