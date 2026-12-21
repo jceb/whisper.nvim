@@ -643,28 +643,20 @@ M.start_recording = function(config)
     -- Store the trigger key for later cleanup
     state.set_trigger_key(trigger_key)
 
-    -- Save original buffer-local keymaps before overriding.
+    -- Save original buffer-local keymap before overriding.
     -- vim.fn.maparg(..., true) sets `buffer = 1` (flag, not bufnr) for buffer-local maps.
     local original_keymaps = {}
-    local existing_n, existing_i
+    local existing_n
     vim.api.nvim_buf_call(buf, function()
       existing_n = vim.fn.maparg(trigger_key, 'n', false, true)
-      existing_i = vim.fn.maparg(trigger_key, 'i', false, true)
     end)
     if existing_n and existing_n.buffer == 1 then
       original_keymaps.n = existing_n
     end
-    if existing_i and existing_i.buffer == 1 then
-      original_keymaps.i = existing_i
-    end
     state.set_original_keymaps(original_keymaps)
 
-    -- Set our keymaps
+    -- Set our keymap
     vim.keymap.set('n', trigger_key, M.manual_trigger_insertion, { buffer = buf, nowait = true, desc = trigger_desc })
-    vim.keymap.set('i', trigger_key, function()
-      vim.schedule(M.manual_trigger_insertion)
-      return trigger_key -- Still insert the original key in insert mode
-    end, { buffer = buf, expr = true, nowait = true, desc = trigger_desc })
     debug_log(config, trigger_key .. ' keybind configured')
   else
     debug_log(config, 'Streaming disabled')

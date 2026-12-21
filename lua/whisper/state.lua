@@ -23,7 +23,7 @@ local state = {
   has_inserted_text = false, -- True once streaming insertion has actually inserted text
   clear_msg_timer = nil, -- uv_timer_t handle to clear transient timeout message
   trigger_key = nil, -- The configured trigger key
-  original_keymaps = nil, -- Original keymaps to restore { n = ..., i = ... }
+  original_keymaps = nil, -- Original keymap to restore { n = ... }
 }
 
 M.is_recording = function()
@@ -208,11 +208,10 @@ M.clear = function()
     local key = state.trigger_key
     local buf = state.recording_buffer
 
-    -- Delete our keymaps
+    -- Delete our keymap
     pcall(vim.keymap.del, 'n', key, { buffer = buf })
-    pcall(vim.keymap.del, 'i', key, { buffer = buf })
 
-    -- Restore original keymaps if they existed
+    -- Restore original keymap if it existed
     if state.original_keymaps then
       local function restore_keymap(mode, m)
         if not m then
@@ -234,7 +233,6 @@ M.clear = function()
       end
 
       restore_keymap('n', state.original_keymaps.n)
-      restore_keymap('i', state.original_keymaps.i)
     end
   end
 
