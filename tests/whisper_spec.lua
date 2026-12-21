@@ -448,6 +448,65 @@ test('plugin/whisper.vim auto-configures defaults, keymaps, and commands', funct
   vim.g.loaded_whisper_nvim = saved_loaded
 end)
 
+-- model.compute_sha256_async / model.verify_sha256_async / model.validate_downloaded_file_async
+test('model async SHA-256 helpers validate hashes without blocking', function()
+  local tmp = vim.fn.tempname()
+  local f = io.open(tmp, 'wb')
+  f:write('whisper-async-sha256-test')
+  f:close()
+
+  local sync_hash = model.compute_sha256(tmp)
+  if sync_hash then
+    local done = false
+    local got_hash, got_err
+    model.compute_sha256_async(tmp, function(hash, err)
+      got_hash = hash
+      got_err = err
+      done = true
+    end)
+    vim.wait(5000, function()
+      return done
+    end, 10)
+    eq(done, true, 'compute_sha256_async should complete')
+    eq(got_err, nil)
+    eq(got_hash, sync_hash)
+
+    local verify_done = false
+    local verify_ok
+    model.validate_downloaded_file_async(tmp, { size = 4, sha256 = sync_hash }, function(ok, _err)
+      verify_ok = ok
+      verify_done = true
+    end)
+    vim.wait(5000, function()
+      return verify_done
+    end, 10)
+    eq(verify_done, true, 'validate_downloaded_file_async should complete')
+    eq(verify_ok, true)
+
+    local bad_done = false
+    local bad_ok
+    model.verify_sha256_async(tmp, string.rep('0', 64), function(ok, _err)
+      bad_ok = ok
+      bad_done = true
+    end)
+    vim.wait(5000, function()
+      return bad_done
+    end, 10)
+    eq(bad_done, true, 'verify_sha256_async should complete on mismatch')
+    eq(bad_ok, false)
+  end
+
+  vim.fn.delete(tmp)
+end)
+
+-- binary.validate_binary
+test('binary.validate_binary returns false for missing or invalid binary', function()
+  local binary = require('whisper.binary')
+  eq(binary.validate_binary(''), false)
+  eq(binary.validate_binary(nil), false)
+  eq(binary.validate_binary('/nonexistent/whisper-stream-binary'), false)
+end)
+
 print(string.format('Tests finished: %d passed, %d failed', passed, failed))
 if failed > 0 then
   vim.cmd('cquit 1')

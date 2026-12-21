@@ -8,6 +8,8 @@ local insert = require('whisper.insert')
 local uv = vim.uv or vim.loop
 local insert_pos_ns = vim.api.nvim_create_namespace('whisper_insert_pos')
 local DEBUG_FILE_MODE = tonumber('600', 8)
+local debug_log_fd = nil
+local debug_log_path = nil
 
 -- Notification helper that respects config.notifications
 local function notify(config, message, level)
@@ -16,16 +18,27 @@ local function notify(config, message, level)
   end
 end
 
--- Safely write to debug_file, refusing symlinks and enforcing 0600 permissions
-local function write_debug_file(path, content, truncate)
+-- Close cached debug log file descriptor if open
+local function close_debug_file()
+  if debug_log_fd then
+    pcall(uv.fs_close, debug_log_fd)
+    debug_log_fd = nil
+    debug_log_path = nil
+  end
+end
+
+M.close_debug_file = close_debug_file
+
+-- Safely open debug_file for the session, refusing symlinks and enforcing 0600 permissions
+local function open_debug_file(path, truncate)
   if not path or path == '' then
-    return false
+    return nil
   end
 
   local lstat = uv.fs_lstat(path)
   if lstat and lstat.type ~= 'file' then
     -- Refuse symlinks, FIFOs, directories, devices, etc.
-    return false
+    return nil
   end
 
   local flags = truncate and 'w' or 'a'
@@ -38,14 +51,14 @@ local function write_debug_file(path, content, truncate)
 
   local fd = uv.fs_open(path, open_flags, DEBUG_FILE_MODE)
   if not fd then
-    return false
+    return nil
   end
 
   -- Enforce owner-only permissions even if the file already existed
   pcall(uv.fs_fchmod, fd, DEBUG_FILE_MODE)
-  uv.fs_write(fd, content, -1)
-  uv.fs_close(fd)
-  return true
+  debug_log_fd = fd
+  debug_log_path = path
+  return fd
 end
 
 -- Helper to avoid logging raw transcribed text unless explicitly opted in
@@ -59,7 +72,7 @@ local function format_transcript_for_log(config, text)
   return string.format('<redacted, %d bytes>', #text)
 end
 
--- Debug logging helper
+-- Debug logging helper (reuses session file handle)
 local function debug_log(config, message)
   if config and config.debug then
     local timestamp = os.date('%Y-%m-%d %H:%M:%S')
@@ -67,19 +80,29 @@ local function debug_log(config, message)
 
     -- Write to debug file only (no notifications)
     if config.debug_file then
-      write_debug_file(config.debug_file, log_message .. '\n', false)
+      if not debug_log_fd or debug_log_path ~= config.debug_file then
+        close_debug_file()
+        open_debug_file(config.debug_file, false)
+      end
+      if debug_log_fd then
+        uv.fs_write(debug_log_fd, log_message .. '\n', -1)
+      end
     end
   end
 end
 
--- Clear debug file at start of recording session
+-- Clear debug file at start of recording session and keep handle open
 local function clear_debug_file(config)
+  close_debug_file()
   if config and config.debug and config.debug_file then
-    write_debug_file(
-      config.debug_file,
-      string.format('=== whisper.nvim debug session started at %s ===\n', os.date('%Y-%m-%d %H:%M:%S')),
-      true
-    )
+    local fd = open_debug_file(config.debug_file, true)
+    if fd then
+      uv.fs_write(
+        fd,
+        string.format('=== whisper.nvim debug session started at %s ===\n', os.date('%Y-%m-%d %H:%M:%S')),
+        -1
+      )
+    end
   end
 end
 
@@ -345,14 +368,6 @@ M.poll_transcription_file = function(config, flush_partial)
 
   if not temp_file then
     debug_log(config, 'No temp file, skipping poll')
-    return
-  end
-
-  local readable = vim.fn.filereadable(temp_file)
-  debug_log(config, 'File readable: ' .. tostring(readable))
-
-  if readable ~= 1 then
-    debug_log(config, 'File not readable, skipping poll')
     return
   end
 
@@ -726,6 +741,7 @@ M.start_recording = function(config)
           notify(config, 'Recording failed with exit code: ' .. exit_code, vim.log.levels.ERROR)
           vim.fn.delete(temp_file)
         end
+        close_debug_file()
         state.clear()
       end)
     end,
@@ -735,6 +751,7 @@ M.start_recording = function(config)
     notify(config, 'Failed to start recording', vim.log.levels.ERROR)
     debug_log(config, 'Failed to start job, job_id=' .. job_id)
     vim.fn.delete(temp_file)
+    close_debug_file()
     state.clear()
     return
   end

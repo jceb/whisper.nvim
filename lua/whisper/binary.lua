@@ -27,11 +27,23 @@ M.find_binary = function(config)
   return nil, 'whisper-stream binary not found'
 end
 
+local VALIDATE_TIMEOUT_MS = 5000
+
 M.validate_binary = function(binary_path)
   if not binary_path or binary_path == '' then
     return false
   end
   -- Run with --help using an argument list to avoid shell quoting/injection issues
+  if vim.system then
+    local ok, obj = pcall(function()
+      return vim.system({ binary_path, '--help' }, { timeout = VALIDATE_TIMEOUT_MS, text = true }):wait()
+    end)
+    if not ok or type(obj) ~= 'table' then
+      return false
+    end
+    local output = (obj.stdout or '') .. (obj.stderr or '')
+    return output:match('[Uu]sage:') ~= nil
+  end
   local ok, result = pcall(vim.fn.system, { binary_path, '--help' })
   if not ok or type(result) ~= 'string' then
     return false

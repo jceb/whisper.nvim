@@ -81,15 +81,15 @@ M.model_exists = function(model_name)
     return false
   end
   local path = M.get_model_path(model_name)
-  if not path or vim.fn.filereadable(path) ~= 1 then
+  if not path then
     return false
   end
-  local size = vim.fn.getfsize(path)
-  if size <= 0 then
+  local stat = uv.fs_stat(path)
+  if not stat or stat.type ~= 'file' or not stat.size or stat.size <= 0 then
     return false
   end
   -- Allow a small tolerance since listed sizes are approximate MiB values
-  return size >= math.floor(model_info.size * 0.9)
+  return stat.size >= math.floor(model_info.size * 0.9)
 end
 
 M.get_available_models = function()
@@ -104,20 +104,42 @@ M.get_model_info = function(model_name)
   return MODELS[model_name]
 end
 
+local function get_sha256_cmd(path)
+  if vim.fn.executable('sha256sum') == 1 then
+    return 'sha256sum', { path }
+  elseif vim.fn.executable('shasum') == 1 then
+    return 'shasum', { '-a', '256', path }
+  elseif vim.fn.executable('openssl') == 1 then
+    return 'openssl', { 'dgst', '-sha256', '-r', path }
+  else
+    return nil, 'SHA-256 tool not found (need sha256sum, shasum, or openssl)'
+  end
+end
+
+local function parse_sha256_output(output)
+  if type(output) ~= 'string' then
+    return nil, 'Unexpected SHA-256 output format'
+  end
+  local hash = output:match('(%x+)')
+  if not hash or #hash ~= 64 then
+    return nil, 'Unexpected SHA-256 output format'
+  end
+  return hash:lower()
+end
+
 M.compute_sha256 = function(path)
   if not path or vim.fn.filereadable(path) ~= 1 then
     return nil, 'File not readable'
   end
 
-  local cmd
-  if vim.fn.executable('sha256sum') == 1 then
-    cmd = { 'sha256sum', path }
-  elseif vim.fn.executable('shasum') == 1 then
-    cmd = { 'shasum', '-a', '256', path }
-  elseif vim.fn.executable('openssl') == 1 then
-    cmd = { 'openssl', 'dgst', '-sha256', '-r', path }
-  else
-    return nil, 'SHA-256 tool not found (need sha256sum, shasum, or openssl)'
+  local bin, args_or_err = get_sha256_cmd(path)
+  if not bin then
+    return nil, args_or_err
+  end
+
+  local cmd = { bin }
+  for _, arg in ipairs(args_or_err) do
+    table.insert(cmd, arg)
   end
 
   local ok, output = pcall(vim.fn.system, cmd)
@@ -125,12 +147,67 @@ M.compute_sha256 = function(path)
     return nil, 'Failed to compute SHA-256 checksum'
   end
 
-  local hash = output:match('(%x+)')
-  if not hash or #hash ~= 64 then
-    return nil, 'Unexpected SHA-256 output format'
+  return parse_sha256_output(output)
+end
+
+M.compute_sha256_async = function(path, callback)
+  local stat = path and uv.fs_stat(path) or nil
+  if not stat or stat.type ~= 'file' then
+    callback(nil, 'File not readable')
+    return nil
   end
 
-  return hash:lower()
+  local bin, args_or_err = get_sha256_cmd(path)
+  if not bin then
+    callback(nil, args_or_err)
+    return nil
+  end
+
+  local stdout = uv.new_pipe(false)
+  local stderr = uv.new_pipe(false)
+  local stdout_chunks = {}
+  local handle
+
+  handle = uv.spawn(
+    bin,
+    {
+      args = args_or_err,
+      stdio = { nil, stdout, stderr },
+    },
+    vim.schedule_wrap(function(code, _signal)
+      stdout:read_stop()
+      stderr:read_stop()
+      stdout:close()
+      stderr:close()
+      if handle then
+        handle:close()
+      end
+
+      if code ~= 0 then
+        callback(nil, 'Failed to compute SHA-256 checksum')
+        return
+      end
+
+      local hash, parse_err = parse_sha256_output(table.concat(stdout_chunks))
+      callback(hash, parse_err)
+    end)
+  )
+
+  if not handle then
+    stdout:close()
+    stderr:close()
+    callback(nil, 'Failed to spawn SHA-256 process')
+    return nil
+  end
+
+  stdout:read_start(function(_err, data)
+    if data then
+      table.insert(stdout_chunks, data)
+    end
+  end)
+  stderr:read_start(function(_err, _data) end)
+
+  return handle
 end
 
 M.verify_sha256 = function(path, expected_sha256)
@@ -151,6 +228,30 @@ M.verify_sha256 = function(path, expected_sha256)
   return true
 end
 
+M.verify_sha256_async = function(path, expected_sha256, callback)
+  if not expected_sha256 or expected_sha256 == '' then
+    callback(true)
+    return nil
+  end
+
+  return M.compute_sha256_async(path, function(actual, err)
+    if not actual then
+      callback(false, err)
+      return
+    end
+
+    if actual ~= expected_sha256:lower() then
+      callback(
+        false,
+        string.format('SHA-256 checksum mismatch (expected %s, got %s)', expected_sha256:lower(), actual)
+      )
+      return
+    end
+
+    callback(true)
+  end)
+end
+
 M.is_downloading = function(model_name)
   if model_name then
     return active_downloads[model_name] == true
@@ -158,7 +259,7 @@ M.is_downloading = function(model_name)
   return next(active_downloads) ~= nil
 end
 
-M.validate_downloaded_file = function(path, model_info)
+local function validate_downloaded_file_meta(path, model_info)
   if not path or not model_info then
     return false, 'Invalid download path or model info'
   end
@@ -174,6 +275,15 @@ M.validate_downloaded_file = function(path, model_info)
       string.format('Downloaded model file is too small (%d bytes, expected at least %d)', lstat.size or 0, min_size)
   end
 
+  return true
+end
+
+M.validate_downloaded_file = function(path, model_info)
+  local meta_ok, meta_err = validate_downloaded_file_meta(path, model_info)
+  if not meta_ok then
+    return false, meta_err
+  end
+
   if model_info.sha256 then
     local checksum_ok, checksum_err = M.verify_sha256(path, model_info.sha256)
     if not checksum_ok then
@@ -182,6 +292,21 @@ M.validate_downloaded_file = function(path, model_info)
   end
 
   return true
+end
+
+M.validate_downloaded_file_async = function(path, model_info, callback)
+  local meta_ok, meta_err = validate_downloaded_file_meta(path, model_info)
+  if not meta_ok then
+    callback(false, meta_err)
+    return nil
+  end
+
+  if model_info.sha256 then
+    return M.verify_sha256_async(path, model_info.sha256, callback)
+  end
+
+  callback(true)
+  return nil
 end
 
 M.download_model = function(model_name, on_progress, on_complete)
@@ -232,36 +357,38 @@ M.download_model = function(model_name, on_progress, on_complete)
       args = { '-fL', '--proto', '=https', '--proto-redir', '=https', '-o', tmp_dest, model_info.url },
       stdio = { nil, stdout, stderr },
     },
-    vim.schedule_wrap(function(code, signal)
+    vim.schedule_wrap(function(code, _signal)
       stdout:read_stop()
       stderr:read_stop()
       stdout:close()
       stderr:close()
       handle:close()
-      active_downloads[model_name] = nil
 
       if code == 0 then
-        local valid_ok, valid_err = M.validate_downloaded_file(tmp_dest, model_info)
-        if not valid_ok then
-          vim.fn.delete(tmp_dest)
-          if on_complete then
-            on_complete(false, valid_err)
+        M.validate_downloaded_file_async(tmp_dest, model_info, function(valid_ok, valid_err)
+          active_downloads[model_name] = nil
+          if not valid_ok then
+            vim.fn.delete(tmp_dest)
+            if on_complete then
+              on_complete(false, valid_err)
+            end
+            return
           end
-          return
-        end
 
-        local renamed, rename_err = uv.fs_rename(tmp_dest, dest)
-        if renamed then
-          if on_complete then
-            on_complete(true, 'Model downloaded successfully')
+          local renamed, rename_err = uv.fs_rename(tmp_dest, dest)
+          if renamed then
+            if on_complete then
+              on_complete(true, 'Model downloaded successfully')
+            end
+          else
+            vim.fn.delete(tmp_dest)
+            if on_complete then
+              on_complete(false, 'Failed to finalize downloaded model: ' .. tostring(rename_err))
+            end
           end
-        else
-          vim.fn.delete(tmp_dest)
-          if on_complete then
-            on_complete(false, 'Failed to finalize downloaded model: ' .. tostring(rename_err))
-          end
-        end
+        end)
       else
+        active_downloads[model_name] = nil
         vim.fn.delete(tmp_dest)
         if on_complete then
           local detail = vim.trim(table.concat(stderr_chunks))

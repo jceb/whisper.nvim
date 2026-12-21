@@ -69,8 +69,8 @@ Completed tasks are marked as `- [x]` and never deleted.
 - [x] Create recording `temp_file` in `lua/whisper/audio.lua` with owner-only `0600` permissions (e.g., `uv.fs_mkstemp` or `fs_open` + `fs_fchmod`) instead of relying solely on `vim.fn.tempname()`
 
 ### Performance
-- [ ] Run SHA-256 checksum computation asynchronously via `uv.spawn` in `lua/whisper/model.lua` `compute_sha256()` so verifying multi-GB models (`large-v1`/`v2`/`v3`) does not block the Neovim UI
-- [ ] Keep `debug_file` handle open for the session (or buffer writes) in `lua/whisper/audio.lua` instead of calling `fs_lstat`/`fs_open`/`fs_fchmod`/`fs_write`/`fs_close` on every `debug_log()` line
-- [ ] Remove the redundant `vim.fn.filereadable(temp_file)` check before `uv.fs_stat(temp_file)` in `lua/whisper/audio.lua` `poll_transcription_file()`
-- [ ] Add a timeout when running `whisper-stream --help` in `lua/whisper/binary.lua` `validate_binary()` (e.g., via `vim.system(..., { timeout = ... })`) so `:checkhealth` cannot hang on a broken binary
-- [ ] Use a single `uv.fs_stat` call instead of `vim.fn.filereadable` + `vim.fn.getfsize` in `lua/whisper/model.lua` `model_exists()`
+- [x] Run SHA-256 checksum computation asynchronously via `uv.spawn` in `lua/whisper/model.lua` `compute_sha256()` so verifying multi-GB models (`large-v1`/`v2`/`v3`) does not block the Neovim UI
+- [x] Keep `debug_file` handle open for the session (or buffer writes) in `lua/whisper/audio.lua` instead of calling `fs_lstat`/`fs_open`/`fs_fchmod`/`fs_write`/`fs_close` on every `debug_log()` line
+- [x] Remove the redundant `vim.fn.filereadable(temp_file)` check before `uv.fs_stat(temp_file)` in `lua/whisper/audio.lua` `poll_transcription_file()`
+- [x] Add a timeout when running `whisper-stream --help` in `lua/whisper/binary.lua` `validate_binary()` (e.g., via `vim.system(..., { timeout = ... })`) so `:checkhealth` cannot hang on a broken binary
+- [x] Use a single `uv.fs_stat` call instead of `vim.fn.filereadable` + `vim.fn.getfsize` in `lua/whisper/model.lua` `model_exists()`

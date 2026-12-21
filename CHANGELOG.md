@@ -20,6 +20,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Code review improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 - Security review and additional reliability/performance improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 
+### Performance
+- `lua/whisper/model.lua`:
+  - Add `compute_sha256_async()`, `verify_sha256_async()`, and `validate_downloaded_file_async()` using `uv.spawn` and use async validation in `download_model()` so multi-GB model verification does not block the Neovim UI (while keeping synchronous helpers for backwards compatibility).
+  - Replace `vim.fn.filereadable` + `vim.fn.getfsize` in `model_exists()` with a single `uv.fs_stat()` call checking `type == 'file'` and size.
+- `lua/whisper/audio.lua`:
+  - Keep the `debug_file` descriptor open for the recording session via `open_debug_file()` / `close_debug_file()` instead of calling `fs_lstat`/`fs_open`/`fs_fchmod`/`fs_write`/`fs_close` on every `debug_log()` call.
+  - Remove the redundant `vim.fn.filereadable(temp_file)` check before `uv.fs_stat(temp_file)` in `poll_transcription_file()`.
+- `lua/whisper/binary.lua`:
+  - Use `vim.system({ binary_path, '--help' }, { timeout = 5000, text = true })` (with `vim.fn.system` fallback on Neovim < 0.10) in `validate_binary()` so `:checkhealth` cannot hang on a broken binary.
+
 ### Security
 - `lua/whisper/model.lua`:
   - Use `uv.fs_mkstemp` with `0600` permissions for a unique temporary download file in `download_model()` instead of a predictable `dest .. '.tmp'`, and clean it up on spawn failure.
