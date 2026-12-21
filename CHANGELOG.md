@@ -1,3 +1,15 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+- `CHANGELOG.md` to track repository changes.
+- `ROADMAP.md` to track project tasks and progress.
+- `AGENTS.md` with repository instructions for maintaining `CHANGELOG.md`, `ROADMAP.md`, and `README.md`.
 - Code review improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 - Security review and additional reliability/performance improvement tasks added to `ROADMAP.md` (no source code changes made yet).
 
