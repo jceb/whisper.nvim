@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Follow-up code quality, security, and performance review tasks added to `ROADMAP.md` (no source code changes made yet).
 - `tests/whisper_spec.lua`: Add headless Neovim unit tests covering `filter_text`, `should_insert_line`, `is_valid_language`, `config.defaults`/`config.setup`, `model` helpers, `notifications` suppression, incremental polling, `modifiable`/extmark-preserving streaming insertion, and duplicate trigger loop guarding.
 - `stylua.toml` and `.luacheckrc`: Add Lua formatting and linting configuration.
 - `CHANGELOG.md` to track repository changes.

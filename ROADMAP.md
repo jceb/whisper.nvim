@@ -48,3 +48,29 @@ Completed tasks are marked as `- [x]` and never deleted.
 - [x] Guard `manual_trigger_insertion()` in `lua/whisper/audio.lua` against starting duplicate concurrent `vim.defer_fn` polling loops when already processing
 - [x] Read transcription temp file incrementally (by byte offset or line count) in `lua/whisper/audio.lua` instead of re-reading the entire file on every poll
 - [x] Use `vim.api.nvim_buf_set_text` (and check `modifiable`) in `lua/whisper/audio.lua` `insert_streaming_text()` to preserve extmarks/undo and handle read-only buffers gracefully
+
+## Follow-up Code Review Improvements (Planned)
+
+### Code Quality & Correctness
+- [ ] Fix buffer-local keymap preservation in `lua/whisper/audio.lua`: `vim.fn.maparg(..., true)` returns `buffer = 1` (flag), not the buffer number `buf`, so `existing_n.buffer == buf` fails for every buffer other than buffer 1
+- [ ] Avoid splitting incomplete lines in `lua/whisper/audio.lua` `read_new_lines_incremental()` by advancing `last_read_offset` only up to the last `\n` during active polling and flushing any trailing partial line on final poll
+- [ ] Track whether any text was actually inserted (instead of `state.get_last_read_line() > 0`) in `lua/whisper/audio.lua` `insert_streaming_text()` so filtered-only earlier lines don't cause a leading space on the first inserted chunk
+- [ ] Collapse repeated whitespace in `lua/whisper/audio.lua` `filter_text()` after stripping `[...]` and `(...)` markers
+- [ ] Guard `start_recording()` in `lua/whisper/audio.lua` against re-entry when recording is already active (including after async `auto_download_model` completion)
+- [ ] Poll any remaining transcription output after `whisper-stream` exits in `lua/whisper/audio.lua` `on_recording_complete()` (streaming mode) so text flushed between `stop_polling()` and `SIGTERM` exit isn't dropped
+- [ ] Collect and filter all lines instead of only `lines[#lines]` in `lua/whisper/audio.lua` `on_recording_complete()` non-streaming mode, and guard against `nil` from `:match()`
+- [ ] Handle multi-line text, check `modifiable`, use `vim.api.nvim_buf_set_text` in insert mode, and avoid clobbering the unnamed register in visual mode (`"_c`) in `lua/whisper/insert.lua`
+- [ ] Capture and surface bounded `curl` `stderr` output in `lua/whisper/model.lua` `download_model()` so failed downloads include actionable error details
+- [ ] Track/cancel the 2-second timeout message clear timer in `lua/whisper/audio.lua` `manual_trigger_insertion()` so it doesn't clear unrelated command-line messages after `state.clear()`
+- [ ] Validate `user_config` option types/ranges (e.g., `poll_interval_ms`, `step_ms`, `length_ms`, `vad_thold`, `threads`, `modes`) in `lua/whisper/config.lua` `setup()`
+
+### Security
+- [ ] Prevent symlink clobbering on `tmp_dest` in `lua/whisper/model.lua` `download_model()` by using a unique temp file or removing/verifying `tmp_dest` with `fs_lstat` (`type == 'file'`) before renaming, and validate downloaded file size against `model_info.size` even when `sha256` is `nil`
+- [ ] Create recording `temp_file` in `lua/whisper/audio.lua` with owner-only `0600` permissions (e.g., `uv.fs_mkstemp` or `fs_open` + `fs_fchmod`) instead of relying solely on `vim.fn.tempname()`
+
+### Performance
+- [ ] Run SHA-256 checksum computation asynchronously via `uv.spawn` in `lua/whisper/model.lua` `compute_sha256()` so verifying multi-GB models (`large-v1`/`v2`/`v3`) does not block the Neovim UI
+- [ ] Keep `debug_file` handle open for the session (or buffer writes) in `lua/whisper/audio.lua` instead of calling `fs_lstat`/`fs_open`/`fs_fchmod`/`fs_write`/`fs_close` on every `debug_log()` line
+- [ ] Remove the redundant `vim.fn.filereadable(temp_file)` check before `uv.fs_stat(temp_file)` in `lua/whisper/audio.lua` `poll_transcription_file()`
+- [ ] Add a timeout when running `whisper-stream --help` in `lua/whisper/binary.lua` `validate_binary()` (e.g., via `vim.system(..., { timeout = ... })`) so `:checkhealth` cannot hang on a broken binary
+- [ ] Use a single `uv.fs_stat` call instead of `vim.fn.filereadable` + `vim.fn.getfsize` in `lua/whisper/model.lua` `model_exists()`
