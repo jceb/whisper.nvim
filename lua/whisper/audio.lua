@@ -7,9 +7,41 @@ local insert = require('whisper.insert')
 
 local uv = vim.uv or vim.loop
 local insert_pos_ns = vim.api.nvim_create_namespace('whisper_insert_pos')
+local has_inline_virt_text = vim.fn.has('nvim-0.10') == 1
 local DEBUG_FILE_MODE = tonumber('600', 8)
 local debug_log_fd = nil
 local debug_log_path = nil
+
+local function setup_indicator_highlights()
+  vim.api.nvim_set_hl(0, 'WhisperCursor', { link = 'IncSearch', default = true })
+  vim.api.nvim_set_hl(0, 'WhisperIndicator', { link = 'Comment', default = true })
+end
+
+-- Create or update the streaming insert position extmark with optional cursor + label indicator
+local function set_insert_extmark(buf, ns_id, row0, col, extmark_id, config)
+  local opts = {
+    right_gravity = true,
+  }
+  if extmark_id then
+    opts.id = extmark_id
+  end
+  if config and config.show_indicator then
+    setup_indicator_highlights()
+    local virt_text = {
+      { '▏', 'WhisperCursor' },
+    }
+    if config.indicator_text and config.indicator_text ~= '' then
+      table.insert(virt_text, { ' ' .. config.indicator_text, 'WhisperIndicator' })
+    end
+    opts.virt_text = virt_text
+    opts.virt_text_pos = has_inline_virt_text and 'inline' or 'eol'
+  end
+  return vim.api.nvim_buf_set_extmark(buf, ns_id, row0, col, opts)
+end
+
+M.set_insert_extmark = set_insert_extmark
+
+setup_indicator_highlights()
 
 -- Notification helper that respects config.notifications
 local function notify(config, message, level)
@@ -266,10 +298,7 @@ M.insert_streaming_text = function(text)
   end
 
   if insert_pos.extmark_id and insert_pos.ns_id then
-    pcall(vim.api.nvim_buf_set_extmark, buf, insert_pos.ns_id, new_row - 1, new_col, {
-      id = insert_pos.extmark_id,
-      right_gravity = true,
-    })
+    pcall(set_insert_extmark, buf, insert_pos.ns_id, new_row - 1, new_col, insert_pos.extmark_id, config)
   else
     state.set_insert_position({
       buf = buf,
@@ -620,9 +649,7 @@ M.start_recording = function(config)
 
     debug_log(config, string.format('Initial cursor position: row=%d, col=%d', cursor[1], cursor[2]))
 
-    local extmark_id = vim.api.nvim_buf_set_extmark(buf, insert_pos_ns, cursor[1] - 1, cursor[2], {
-      right_gravity = true,
-    })
+    local extmark_id = set_insert_extmark(buf, insert_pos_ns, cursor[1] - 1, cursor[2], nil, config)
 
     state.set_insert_position({
       buf = buf,

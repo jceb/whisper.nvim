@@ -41,6 +41,8 @@ M.defaults = {
 
   -- UI settings
   notifications = true,
+  show_indicator = true, -- Show extmark cursor and label at the streaming insertion position
+  indicator_text = 'whisper text input', -- Label displayed next to the insertion cursor indicator
   debug = false, -- Enable debug messages
   debug_file = vim.fn.stdpath('cache') .. '/whisper-debug.log', -- Debug log file path
 
@@ -87,11 +89,19 @@ local function validate_config(cfg)
     'manual_trigger_key must be a non-empty string'
   )
   assert_cond(type(cfg.model) == 'string' and cfg.model ~= '', 'model must be a non-empty string')
+  assert_cond(type(cfg.indicator_text) == 'string', 'indicator_text must be a string')
   assert_cond(cfg.language == nil or type(cfg.language) == 'string', 'language must be a string or nil')
   assert_cond(cfg.binary_path == nil or type(cfg.binary_path) == 'string', 'binary_path must be a string or nil')
   assert_cond(cfg.debug_file == nil or type(cfg.debug_file) == 'string', 'debug_file must be a string or nil')
 
-  for _, key in ipairs({ 'notifications', 'auto_download_model', 'enable_streaming', 'filter_markers', 'debug' }) do
+  for _, key in ipairs({
+    'notifications',
+    'show_indicator',
+    'auto_download_model',
+    'enable_streaming',
+    'filter_markers',
+    'debug',
+  }) do
     assert_cond(type(cfg[key]) == 'boolean', key .. ' must be a boolean')
   end
 end

@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `lua/whisper/audio.lua`, `lua/whisper/config.lua`, `tests/whisper_spec.lua`, `README.md`: Display an extmark cursor (`▏`, `WhisperCursor`) and label (`whisper text input`, `WhisperIndicator`) at the streaming insertion position using `virt_text_pos = 'inline'` on Neovim >= 0.10 (`'eol'` fallback on 0.8–0.9), configurable via `show_indicator` and `indicator_text`.
 - `lua/whisper/audio.lua`: Print the debug log file path via `notify()` when a recording session starts with `debug = true`.
 - `lua/whisper/state.lua`, `lua/whisper/init.lua`: Expose `require('whisper').status()` (`'idle'`, `'loading'`, `'recording'`, `'processing'`) and `require('whisper').is_recording()`, emit `User WhisperStatusChanged` autocmd on transitions, and set/restore the buffer-local `'busy'` option on Neovim versions that support it.
 - `README.md`: Document the statusline API, `WhisperStatusChanged` autocmd, and automatic buffer `'busy'` option handling.

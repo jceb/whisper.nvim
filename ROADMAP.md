@@ -74,3 +74,6 @@ Completed tasks are marked as `- [x]` and never deleted.
 - [x] Remove the redundant `vim.fn.filereadable(temp_file)` check before `uv.fs_stat(temp_file)` in `lua/whisper/audio.lua` `poll_transcription_file()`
 - [x] Add a timeout when running `whisper-stream --help` in `lua/whisper/binary.lua` `validate_binary()` (e.g., via `vim.system(..., { timeout = ... })`) so `:checkhealth` cannot hang on a broken binary
 - [x] Use a single `uv.fs_stat` call instead of `vim.fn.filereadable` + `vim.fn.getfsize` in `lua/whisper/model.lua` `model_exists()`
+
+## UI Enhancements
+- [x] Display an extmark cursor and label indicator at the streaming insertion position (`show_indicator`, `indicator_text`, `WhisperCursor`, `WhisperIndicator`)

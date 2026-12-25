@@ -557,6 +557,74 @@ test('status API emits WhisperStatusChanged and manages buffer busy option', fun
   vim.api.nvim_buf_delete(buf, { force = true })
 end)
 
+-- Streaming insert indicator extmark
+test('audio.set_insert_extmark renders cursor + label indicator and persists across streaming inserts', function()
+  local ns = vim.api.nvim_create_namespace('test_whisper_indicator')
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'hello world' })
+
+  local cfg = config.setup({
+    notifications = false,
+    debug = false,
+    show_indicator = true,
+    indicator_text = 'whisper text input',
+  })
+  local expected_pos = vim.fn.has('nvim-0.10') == 1 and 'inline' or 'eol'
+
+  state.clear()
+  local ext_id = audio.set_insert_extmark(buf, ns, 0, 5, nil, cfg)
+  state.set_insert_position({ buf = buf, ns_id = ns, extmark_id = ext_id })
+
+  local mark = vim.api.nvim_buf_get_extmark_by_id(buf, ns, ext_id, { details = true })
+  eq(mark[1], 0)
+  eq(mark[2], 5)
+  eq(mark[3].virt_text_pos, expected_pos)
+  eq(mark[3].virt_text, {
+    { '▏', 'WhisperCursor' },
+    { ' whisper text input', 'WhisperIndicator' },
+  })
+
+  -- Inserting streaming text should move the extmark and keep the indicator intact
+  audio.insert_streaming_text(' dear')
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'hello dear world')
+  mark = vim.api.nvim_buf_get_extmark_by_id(buf, ns, ext_id, { details = true })
+  eq(mark[1], 0)
+  eq(mark[2], 10)
+  eq(mark[3].virt_text, {
+    { '▏', 'WhisperCursor' },
+    { ' whisper text input', 'WhisperIndicator' },
+  })
+
+  -- Empty indicator_text shows only the cursor glyph
+  local cursor_only_cfg = config.setup({
+    notifications = false,
+    debug = false,
+    show_indicator = true,
+    indicator_text = '',
+  })
+  audio.set_insert_extmark(buf, ns, 0, 10, ext_id, cursor_only_cfg)
+  mark = vim.api.nvim_buf_get_extmark_by_id(buf, ns, ext_id, { details = true })
+  eq(mark[3].virt_text, { { '▏', 'WhisperCursor' } })
+
+  -- show_indicator = false omits virtual text
+  local hidden_cfg = config.setup({
+    notifications = false,
+    debug = false,
+    show_indicator = false,
+  })
+  audio.set_insert_extmark(buf, ns, 0, 10, ext_id, hidden_cfg)
+  mark = vim.api.nvim_buf_get_extmark_by_id(buf, ns, ext_id, { details = true })
+  eq(mark[3].virt_text, nil)
+
+  -- state.clear() deletes the extmark
+  state.clear()
+  eq(vim.api.nvim_buf_get_extmark_by_id(buf, ns, ext_id, {}), {})
+
+  -- Restore defaults
+  config.setup({})
+  vim.api.nvim_buf_delete(buf, { force = true })
+end)
+
 print(string.format('Tests finished: %d passed, %d failed', passed, failed))
 if failed > 0 then
   vim.cmd('cquit 1')
