@@ -77,3 +77,4 @@ Completed tasks are marked as `- [x]` and never deleted.
 
 ## UI Enhancements
 - [x] Display an extmark cursor and label indicator at the streaming insertion position (`show_indicator`, `indicator_text`, `WhisperCursor`, `WhisperIndicator`)
+- [x] Display active stop/process keybindings in a window-local `winbar` while recording when supported (`show_winbar`)

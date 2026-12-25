@@ -1,6 +1,7 @@
 local M = {}
 
 local has_busy_option = vim.fn.exists('&busy') == 1
+local has_winbar_option = vim.fn.exists('&winbar') == 1
 
 local state = {
   recording = false,
@@ -11,6 +12,10 @@ local state = {
   last_status = 'idle',
   busy_buf = nil,
   original_busy = nil,
+  recording_window = nil, -- Window where recording started
+  winbar_win = nil,
+  original_winbar = nil,
+  winbar_config = nil,
 
   -- Streaming state
   poll_timer = nil, -- uv_timer_t handle
@@ -73,6 +78,63 @@ local function update_busy_option(new_status)
   end
 end
 
+local function escape_statusline(text)
+  return (text:gsub('%%', '%%%%'))
+end
+
+local function format_winbar(status, cfg)
+  local label = 'Recording'
+  if status == 'loading' then
+    label = 'Loading...'
+  elseif status == 'processing' then
+    label = 'Processing...'
+  end
+
+  local parts = { 'whisper: ' .. label }
+  if cfg and cfg.keybind and cfg.keybind ~= '' then
+    table.insert(parts, escape_statusline(cfg.keybind) .. ': stop')
+  end
+  if cfg and cfg.enable_streaming and cfg.manual_trigger_key and cfg.manual_trigger_key ~= '' then
+    local display_key = cfg.manual_trigger_key:gsub('[<>]', '')
+    table.insert(parts, escape_statusline(display_key) .. ': process')
+  end
+  return table.concat(parts, ' | ')
+end
+
+local function update_winbar(new_status)
+  if not has_winbar_option then
+    return
+  end
+
+  if new_status ~= 'idle' then
+    local cfg = state.winbar_config
+    if not (cfg and cfg.show_winbar) then
+      return
+    end
+    local win = state.winbar_win or state.recording_window or vim.api.nvim_get_current_win()
+    if not win or not vim.api.nvim_win_is_valid(win) then
+      return
+    end
+    if not state.winbar_win then
+      local ok, prev = pcall(vim.api.nvim_get_option_value, 'winbar', { scope = 'local', win = win })
+      state.original_winbar = ok and prev or ''
+      state.winbar_win = win
+    end
+    pcall(vim.api.nvim_set_option_value, 'winbar', format_winbar(new_status, cfg), { scope = 'local', win = win })
+  elseif state.winbar_win then
+    if vim.api.nvim_win_is_valid(state.winbar_win) then
+      pcall(
+        vim.api.nvim_set_option_value,
+        'winbar',
+        state.original_winbar or '',
+        { scope = 'local', win = state.winbar_win }
+      )
+    end
+    state.winbar_win = nil
+    state.original_winbar = nil
+  end
+end
+
 local function sync_status()
   local new_status = M.get_status()
   if new_status == state.last_status then
@@ -80,6 +142,7 @@ local function sync_status()
   end
   state.last_status = new_status
   update_busy_option(new_status)
+  update_winbar(new_status)
   pcall(vim.api.nvim_exec_autocmds, 'User', {
     pattern = 'WhisperStatusChanged',
     data = { status = new_status },
@@ -138,6 +201,18 @@ end
 
 M.set_recording_buffer = function(buf)
   state.recording_buffer = buf
+end
+
+M.get_recording_window = function()
+  return state.recording_window
+end
+
+M.set_recording_window = function(win)
+  state.recording_window = win
+end
+
+M.set_winbar_config = function(cfg)
+  state.winbar_config = cfg
 end
 
 M.is_processing = function()
@@ -260,6 +335,8 @@ M.clear = function()
   state.last_read_offset = 0
   state.insert_position = nil
   state.recording_buffer = nil
+  state.recording_window = nil
+  state.winbar_config = nil
   state.processing = false
   state.model_loaded = false
   state.has_inserted_text = false

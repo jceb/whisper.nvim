@@ -43,6 +43,7 @@ M.defaults = {
   notifications = true,
   show_indicator = true, -- Show extmark cursor and label at the streaming insertion position
   indicator_text = 'whisper text input', -- Label displayed next to the insertion cursor indicator
+  show_winbar = true, -- Show winbar with active stop/process keybindings when available
   debug = false, -- Enable debug messages
   debug_file = vim.fn.stdpath('cache') .. '/whisper-debug.log', -- Debug log file path
 
@@ -97,6 +98,7 @@ local function validate_config(cfg)
   for _, key in ipairs({
     'notifications',
     'show_indicator',
+    'show_winbar',
     'auto_download_model',
     'enable_streaming',
     'filter_markers',

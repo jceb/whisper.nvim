@@ -639,11 +639,13 @@ M.start_recording = function(config)
     return
   end
   state.set_temp_file(temp_file)
+  local win = vim.api.nvim_get_current_win()
+  state.set_recording_window(win)
+  state.set_winbar_config(config)
 
   -- Initialize streaming state if enabled (v0.1.1)
   if config.enable_streaming then
     debug_log(config, 'Streaming enabled, setting up state')
-    local win = vim.api.nvim_get_current_win()
     local buf = vim.api.nvim_win_get_buf(win)
     local cursor = vim.api.nvim_win_get_cursor(win)
 

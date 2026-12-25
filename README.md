@@ -94,6 +94,7 @@ require('whisper').setup({
   notifications = true,
   show_indicator = true,                -- Show cursor + label extmark at streaming insert position
   indicator_text = 'whisper text input', -- Label next to the cursor indicator ('' for cursor only)
+  show_winbar = true,                   -- Show winbar with stop/process keybindings when available
 
   -- Debug settings
   debug = false,
@@ -114,6 +115,7 @@ require('whisper').setup({
   - **What it does:** Immediately checks the transcription temp file for new complete lines and inserts them at the tracked extmark while keeping recording running. If no new text is ready yet (because `whisper-stream` is still processing audio), it keeps polling every 500 ms for up to 15 seconds (and notifies `"No speech detected"` on timeout). Pressing it again while a manual poll is already running is ignored to avoid duplicate poll loops.
   - **Timing note:** It does not force `whisper-stream` to transcribe faster than `step_ms`; it only makes Neovim check for and insert newly flushed output sooner than `poll_interval_ms`.
 - **`show_indicator`** (default `true`) / **`indicator_text`** (default `'whisper text input'`): In streaming mode, displays a virtual cursor (`▏`) and text label at the exact insertion extmark using `virt_text_pos = 'inline'` on Neovim >= 0.10 (`'eol'` on 0.8–0.9). Set `indicator_text = ''` to show only the cursor, or customize the `WhisperCursor` (linked to `IncSearch`) and `WhisperIndicator` (linked to `Comment`) highlight groups.
+- **`show_winbar`** (default `true`): On Neovim versions that support `&winbar`, displays a window-local winbar while recording with the current status, stop keybinding (`keybind`), and (in streaming mode) immediate processing keybinding (`manual_trigger_key`). The window's original `winbar` is restored when recording ends or fails.
 
 ### Performance Tuning
 

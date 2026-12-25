@@ -625,6 +625,75 @@ test('audio.set_insert_extmark renders cursor + label indicator and persists acr
   vim.api.nvim_buf_delete(buf, { force = true })
 end)
 
+-- Winbar keybinding indicator
+test('state manages winbar keybinding display across status transitions and restores original value', function()
+  if vim.fn.exists('&winbar') ~= 1 then
+    return
+  end
+
+  local win = vim.api.nvim_get_current_win()
+  local saved_winbar = vim.api.nvim_get_option_value('winbar', { scope = 'local', win = win })
+  vim.api.nvim_set_option_value('winbar', 'custom winbar', { scope = 'local', win = win })
+
+  state.clear()
+  state.set_recording_window(win)
+  state.set_winbar_config({
+    show_winbar = true,
+    enable_streaming = true,
+    keybind = 'gW',
+    manual_trigger_key = '<Space>',
+  })
+
+  state.set_recording(true)
+  eq(
+    vim.api.nvim_get_option_value('winbar', { scope = 'local', win = win }),
+    'whisper: Loading... | gW: stop | Space: process'
+  )
+
+  state.set_model_loaded(true)
+  eq(
+    vim.api.nvim_get_option_value('winbar', { scope = 'local', win = win }),
+    'whisper: Recording | gW: stop | Space: process'
+  )
+
+  state.set_processing(true)
+  eq(
+    vim.api.nvim_get_option_value('winbar', { scope = 'local', win = win }),
+    'whisper: Processing... | gW: stop | Space: process'
+  )
+
+  state.clear()
+  eq(vim.api.nvim_get_option_value('winbar', { scope = 'local', win = win }), 'custom winbar')
+
+  -- Non-streaming mode omits the manual trigger keybinding
+  state.set_recording_window(win)
+  state.set_winbar_config({
+    show_winbar = true,
+    enable_streaming = false,
+    keybind = 'gW',
+    manual_trigger_key = '<Space>',
+  })
+  state.set_recording(true)
+  eq(vim.api.nvim_get_option_value('winbar', { scope = 'local', win = win }), 'whisper: Loading... | gW: stop')
+  state.clear()
+  eq(vim.api.nvim_get_option_value('winbar', { scope = 'local', win = win }), 'custom winbar')
+
+  -- show_winbar = false leaves winbar untouched
+  state.set_recording_window(win)
+  state.set_winbar_config({
+    show_winbar = false,
+    enable_streaming = true,
+    keybind = 'gW',
+    manual_trigger_key = '<Space>',
+  })
+  state.set_recording(true)
+  eq(vim.api.nvim_get_option_value('winbar', { scope = 'local', win = win }), 'custom winbar')
+  state.clear()
+
+  -- Restore original winbar from before test
+  vim.api.nvim_set_option_value('winbar', saved_winbar, { scope = 'local', win = win })
+end)
+
 print(string.format('Tests finished: %d passed, %d failed', passed, failed))
 if failed > 0 then
   vim.cmd('cquit 1')
