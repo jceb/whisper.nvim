@@ -235,11 +235,11 @@ M.insert_streaming_text = function(text)
     return
   end
 
-  -- Check if buffer is modifiable before editing
-  local mod_ok, modifiable = pcall(vim.api.nvim_get_option_value, 'modifiable', { buf = buf })
-  if not mod_ok or not modifiable then
-    debug_log(config, 'Buffer is not modifiable, skipping streaming insertion')
-    notify(config, 'Buffer is read-only; cannot insert transcription', vim.log.levels.WARN)
+  -- Check if buffer can accept text input before editing
+  local writable, reason = insert.is_writable(buf)
+  if not writable then
+    debug_log(config, 'Buffer is not writable (' .. tostring(reason) .. '), skipping streaming insertion')
+    notify(config, 'Cannot insert transcription: ' .. tostring(reason), vim.log.levels.WARN)
     return
   end
 
@@ -579,6 +579,14 @@ end
 M.start_recording = function(config)
   if state.is_recording() then
     debug_log(config, 'Already recording, ignoring start_recording')
+    return
+  end
+
+  local initial_buf = vim.api.nvim_get_current_buf()
+  local writable, write_reason = insert.is_writable(initial_buf)
+  if not writable then
+    debug_log(config, 'Cannot start recording: ' .. tostring(write_reason))
+    notify(config, 'Cannot start speech-to-text input: ' .. tostring(write_reason), vim.log.levels.WARN)
     return
   end
 

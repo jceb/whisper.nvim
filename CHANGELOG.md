@@ -100,6 +100,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Track `last_read_offset` (with `get_last_read_offset()` / `set_last_read_offset()`) and reset it in `clear()`.
 
 ### Fixed
+- `lua/whisper/insert.lua`, `lua/whisper/audio.lua`: Centralize buffer writability checks in `insert.is_writable(buf)` (rejecting invalid, non-`modifiable`, `readonly`, and `help`/`quickfix`/`terminal` buffers) and enforce it before starting recording, during streaming insertion, and in `insert.insert_text()`.
 - `lua/whisper/health.lua`: Use `vim.fn.has('nvim-0.8') == 1` so Neovim 1.0+ passes the version check, and report an error when `config.model` is unknown.
 - `lua/whisper/audio.lua`:
   - Fix `:SpeakToDownloadModel` typo in error message to `:WhisperDownloadModel`.

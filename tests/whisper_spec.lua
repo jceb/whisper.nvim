@@ -694,6 +694,67 @@ test('state manages winbar keybinding display across status transitions and rest
   vim.api.nvim_set_option_value('winbar', saved_winbar, { scope = 'local', win = win })
 end)
 
+-- Writable buffer checks
+test('insert.is_writable and audio.start_recording reject unmodifiable, readonly, and special buffers', function()
+  local insert = require('whisper.insert')
+
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_set_current_buf(buf)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'hello' })
+
+  -- Default scratch buffer (nofile, modifiable, not readonly) is writable
+  local ok, reason = insert.is_writable(buf)
+  eq(ok, true)
+  eq(reason, nil)
+
+  -- Unmodifiable
+  vim.api.nvim_set_option_value('modifiable', false, { buf = buf })
+  ok, reason = insert.is_writable(buf)
+  eq(ok, false)
+  eq(reason, 'buffer is not modifiable')
+  vim.api.nvim_set_option_value('modifiable', true, { buf = buf })
+
+  -- Readonly
+  vim.api.nvim_set_option_value('readonly', true, { buf = buf })
+  ok, reason = insert.is_writable(buf)
+  eq(ok, false)
+  eq(reason, 'buffer is read-only')
+  insert.insert_text(' NOPE')
+  eq(vim.api.nvim_buf_get_lines(buf, 0, -1, false)[1], 'hello')
+
+  -- start_recording should exit early before calling find_binary
+  local orig_find = require('whisper.binary').find_binary
+  local called = 0
+  require('whisper.binary').find_binary = function()
+    called = called + 1
+    return nil
+  end
+  state.clear()
+  audio.start_recording({ notifications = false, debug = false })
+  eq(called, 0)
+  require('whisper.binary').find_binary = orig_find
+
+  -- Non-editable buftypes
+  vim.api.nvim_set_option_value('readonly', false, { buf = buf })
+  for _, bt in ipairs({ 'help', 'quickfix' }) do
+    vim.api.nvim_set_option_value('buftype', bt, { buf = buf })
+    ok = insert.is_writable(buf)
+    eq(ok, false, 'expected buftype=' .. bt .. ' to be rejected')
+  end
+
+  vim.api.nvim_buf_delete(buf, { force = true })
+
+  -- Terminal buffer
+  local term_buf = vim.api.nvim_create_buf(false, true)
+  local term_ok = pcall(vim.api.nvim_open_term, term_buf, {})
+  if term_ok then
+    ok, reason = insert.is_writable(term_buf)
+    eq(ok, false, 'expected terminal buffer to be rejected')
+    eq(reason, 'buffer is a terminal')
+  end
+  vim.api.nvim_buf_delete(term_buf, { force = true })
+end)
+
 print(string.format('Tests finished: %d passed, %d failed', passed, failed))
 if failed > 0 then
   vim.cmd('cquit 1')
