@@ -1,21 +1,10 @@
 local M = {}
 
-local NON_EDITABLE_BUFTYPES = {
-  help = 'buffer is a help buffer',
-  quickfix = 'buffer is a quickfix/location list',
-  terminal = 'buffer is a terminal',
-}
-
 -- Check whether a buffer can safely accept text input.
 -- Returns true, nil when writable; false, reason otherwise.
 M.is_writable = function(buf)
   if not buf or not vim.api.nvim_buf_is_valid(buf) then
     return false, 'invalid buffer'
-  end
-
-  local bt_ok, buftype = pcall(vim.api.nvim_get_option_value, 'buftype', { buf = buf })
-  if bt_ok and NON_EDITABLE_BUFTYPES[buftype] then
-    return false, NON_EDITABLE_BUFTYPES[buftype]
   end
 
   local mod_ok, modifiable = pcall(vim.api.nvim_get_option_value, 'modifiable', { buf = buf })

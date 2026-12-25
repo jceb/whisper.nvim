@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Add tests for `model.validate_downloaded_file` (symlinks and undersized files) and `audio.create_secure_temp_file` (`0600` regular file).
 
 ### Changed
+- `lua/whisper/insert.lua`: Rely solely on `nvim_buf_is_valid()`, `modifiable`, and `readonly` in `insert.is_writable(buf)` instead of hardcoding a `buftype` blocklist (`help`/`quickfix`/`terminal`), since those buffers are already non-`modifiable` by default and may be intentionally made editable.
 - `lua/whisper/config.lua`, `lua/whisper/audio.lua`, `README.md`: Reduce default auto-insert timing from 20 s to 5 s (`step_ms = 5000`, `length_ms = 8000`, `poll_interval_ms = 5000`).
 - `lua/whisper/audio.lua`, `lua/whisper/state.lua`, `README.md`: Remove the insert-mode `manual_trigger_key` mapping (now normal-mode only, with `nowait = true`).
 - `lua/whisper/audio.lua`: Set `nowait = true` on the buffer-local `manual_trigger_key` mappings in normal and insert modes so `<Space>` triggers immediately even when it is mapped as `<leader>`.
@@ -100,7 +101,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - Track `last_read_offset` (with `get_last_read_offset()` / `set_last_read_offset()`) and reset it in `clear()`.
 
 ### Fixed
-- `lua/whisper/insert.lua`, `lua/whisper/audio.lua`: Centralize buffer writability checks in `insert.is_writable(buf)` (rejecting invalid, non-`modifiable`, `readonly`, and `help`/`quickfix`/`terminal` buffers) and enforce it before starting recording, during streaming insertion, and in `insert.insert_text()`.
+- `lua/whisper/insert.lua`, `lua/whisper/audio.lua`: Centralize buffer writability checks in `insert.is_writable(buf)` (rejecting invalid, non-`modifiable`, and `readonly` buffers) and enforce it before starting recording, during streaming insertion, and in `insert.insert_text()`.
 - `lua/whisper/health.lua`: Use `vim.fn.has('nvim-0.8') == 1` so Neovim 1.0+ passes the version check, and report an error when `config.model` is unknown.
 - `lua/whisper/audio.lua`:
   - Fix `:SpeakToDownloadModel` typo in error message to `:WhisperDownloadModel`.

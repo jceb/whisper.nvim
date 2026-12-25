@@ -79,3 +79,4 @@ Completed tasks are marked as `- [x]` and never deleted.
 - [x] Display an extmark cursor and label indicator at the streaming insertion position (`show_indicator`, `indicator_text`, `WhisperCursor`, `WhisperIndicator`)
 - [x] Display active stop/process keybindings in a window-local `winbar` while recording when supported (`show_winbar`)
 - [x] Restrict recording and text insertion to writable buffers (`modifiable`, not `readonly`, and excluding `help`/`quickfix`/`terminal` buftypes)
+- [x] Simplify `insert.is_writable(buf)` to rely on `modifiable` and `readonly` instead of blocking `buftype` unconditionally

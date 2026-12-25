@@ -117,7 +117,7 @@ require('whisper').setup({
 - **`show_indicator`** (default `true`) / **`indicator_text`** (default `'whisper text input'`): In streaming mode, displays a virtual cursor (`▏`) and text label at the exact insertion extmark using `virt_text_pos = 'inline'` on Neovim >= 0.10 (`'eol'` on 0.8–0.9). Set `indicator_text = ''` to show only the cursor, or customize the `WhisperCursor` (linked to `IncSearch`) and `WhisperIndicator` (linked to `Comment`) highlight groups.
 - **`show_winbar`** (default `true`): On Neovim versions that support `&winbar`, displays a window-local winbar while recording with the current status, stop keybinding (`keybind`), and (in streaming mode) immediate processing keybinding (`manual_trigger_key`). The window's original `winbar` is restored when recording ends or fails.
 
-Recording and text insertion are skipped with a warning when the target buffer is not `modifiable`, is `readonly`, or has a non-editable `buftype` (`help`, `quickfix`, or `terminal`).
+Recording and text insertion are skipped with a warning when the target buffer is not `modifiable` or is `readonly` (which also covers default `help`, `quickfix`, and `terminal` buffers unless explicitly made editable).
 
 ### Performance Tuning
 

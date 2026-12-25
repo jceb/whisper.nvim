@@ -734,23 +734,23 @@ test('insert.is_writable and audio.start_recording reject unmodifiable, readonly
   eq(called, 0)
   require('whisper.binary').find_binary = orig_find
 
-  -- Non-editable buftypes
+  -- Special buftypes are allowed when explicitly modifiable and not readonly
   vim.api.nvim_set_option_value('readonly', false, { buf = buf })
   for _, bt in ipairs({ 'help', 'quickfix' }) do
     vim.api.nvim_set_option_value('buftype', bt, { buf = buf })
     ok = insert.is_writable(buf)
-    eq(ok, false, 'expected buftype=' .. bt .. ' to be rejected')
+    eq(ok, true, 'expected modifiable buftype=' .. bt .. ' to be allowed')
   end
 
   vim.api.nvim_buf_delete(buf, { force = true })
 
-  -- Terminal buffer
+  -- Terminal buffer is unmodifiable by default, so it is rejected via modifiable
   local term_buf = vim.api.nvim_create_buf(false, true)
   local term_ok = pcall(vim.api.nvim_open_term, term_buf, {})
   if term_ok then
     ok, reason = insert.is_writable(term_buf)
-    eq(ok, false, 'expected terminal buffer to be rejected')
-    eq(reason, 'buffer is a terminal')
+    eq(ok, false, 'expected default terminal buffer to be rejected')
+    eq(reason, 'buffer is not modifiable')
   end
   vim.api.nvim_buf_delete(term_buf, { force = true })
 end)
