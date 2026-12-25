@@ -2,6 +2,8 @@
 
 Speech-to-text for Neovim using whisper.cpp.
 
+![whisper screenshot](./figures/whisper.png)
+
 Press `gW` to toggle recording. Press `<Space>` to process and insert transcription at your cursor.
 
 ## Usage
